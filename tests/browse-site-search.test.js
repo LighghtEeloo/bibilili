@@ -199,6 +199,32 @@ test("site scope prompts, searches only on Enter, and renders results", async ()
   assert.equal(siteCards[0].renderedItem.title, "Video 1");
 });
 
+test("a first site page in transit shows the shared loading view in the empty slot", async () => {
+  let release = null;
+  const { panel } = siteFixture(() => new Promise((resolve) => {
+    release = () => resolve(resultsPage([1]));
+  }));
+  openSource(panel);
+  scopeButton(panel, BrowseScope.SITE).dispatch("click");
+  type(panel, "cats");
+  panel.handleKeydown(keyEvent("Enter", panel.searchInput));
+  await waitFor(() => release !== null);
+
+  const loading = tail(panel);
+  assert.equal(loading.dataset.state, "loading");
+  assert.equal(emptyTitle(panel), null);
+  assert.ok(loading.querySelector(".bibilili-loading-view")?.querySelector(".bibilili-loading-indicator"));
+  assert.equal(
+    loading.querySelector(".bibilili-browse-tail-label").textContent,
+    UiStrings.message(UiMessage.SOURCE_MORE_LOADING_LABEL, "en")
+  );
+  assert.equal(loading.parentElement.style.height, "240px");
+
+  release();
+  await waitFor(() => panel.site.items.length === 1);
+  assert.equal(tail(panel), null);
+});
+
 test("site results continue to the last page without duplicates", async () => {
   const { panel, calls } = siteFixture((page) => page === 1
     ? resultsPage([1, 2], 2)

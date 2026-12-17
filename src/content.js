@@ -7431,7 +7431,7 @@
   }
 
   /**
-   * Builds the decorative skeleton shared by the rail and browse tail rows.
+   * Builds the decorative card-sized skeleton for rail continuation tails.
    */
   class SourceTailSkeleton {
     /**
@@ -7834,9 +7834,17 @@
       });
     }
 
-    /** @returns {number} Height reserved for continuation state. */
+    /**
+     * Height reserved for continuation state. A first page in transit takes
+     * the empty state's slot so loading and its outcome share one position.
+     *
+     * @returns {number}
+     */
     tailHeight() {
-      return this.tailState() ? BROWSE_TAIL_ROW_HEIGHT : 0;
+      const state = this.tailState();
+      if (!state) return 0;
+      const first = state === "loading" && !this.data.sections?.length;
+      return first ? BROWSE_EMPTY_ROW_HEIGHT : BROWSE_TAIL_ROW_HEIGHT;
     }
 
     /** @returns {"loading" | "error" | "more" | "blocked" | null} */
@@ -8117,9 +8125,16 @@
         tail.setAttribute("aria-busy", "true");
         tail.removeAttribute("title");
         tail.removeAttribute("aria-label");
-        if (!tail.querySelector(SOURCE_TAIL_SKELETON_SELECTOR)) {
-          tail.replaceChildren(SourceTailSkeleton.create(this.document));
+        let label = tail.querySelector(".bibilili-browse-tail-label");
+        if (!label) {
+          label = this.document.createElement("span");
+          label.className = "bibilili-browse-tail-label";
+          tail.replaceChildren(LoadingView.create(this.document, { content: [label], inline: true }));
         }
+        BrowsePanel.setText(
+          label,
+          UiStrings.message(UiMessage.SOURCE_MORE_LOADING_LABEL, this.data.language)
+        );
         return;
       }
 
@@ -9382,9 +9397,10 @@
       this.scanRow.hidden = true;
       this.scanStatus = document.createElement("div");
       this.scanStatus.className = "bibilili-browse-scan";
-      this.scanIndicator = document.createElement("span");
-      this.scanIndicator.className = "bibilili-browse-scan-indicator";
-      this.scanIndicator.setAttribute("aria-hidden", "true");
+      this.scanIndicator = LoadingView.create(document, {
+        className: "bibilili-browse-scan-indicator",
+        inline: true
+      });
       this.scanLabel = document.createElement("span");
       this.scanLabel.className = "bibilili-browse-scan-label";
       this.scanRetry = UiControl.button(

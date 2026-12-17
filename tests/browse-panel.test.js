@@ -375,7 +375,12 @@ test("browse grid virtualizes date rows and tails a pending continuation", () =>
   const tail = grid.root.querySelector(".bibilili-browse-tail");
   assert.equal(tail.dataset.state, "loading");
   assert.equal(tail.disabled, true);
-  assert.ok(tail.querySelector(".bibilili-source-tail-skeleton"));
+  assert.ok(tail.querySelector(".bibilili-loading-view")?.querySelector(".bibilili-loading-indicator"));
+  assert.equal(
+    tail.querySelector(".bibilili-browse-tail-label").textContent,
+    UiStrings.message(UiMessage.SOURCE_MORE_LOADING_LABEL, "en")
+  );
+  assert.equal(tail.parentElement.style.height, "56px");
   assert.equal(host.created.length < 20, true);
 });
 

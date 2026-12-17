@@ -2726,12 +2726,11 @@
 
 .bibilili-browse-scan-indicator {
   flex: none;
-  width: 16px;
-  height: 16px;
-  border: 2px solid var(--bibilili-button-border);
-  border-top-color: var(--bibilili-selected-border);
-  border-radius: 50%;
-  animation: bibilili-browse-scan-spin 800ms linear infinite;
+}
+
+.bibilili-browse-scan-indicator .bibilili-loading-indicator {
+  width: 40px;
+  margin: 0;
 }
 
 @keyframes bibilili-browse-scan-spin {
@@ -2808,23 +2807,21 @@
 }
 
 .bibilili-browse-panel .bibilili-browse-tail[data-state="loading"] {
-  border: 1px solid var(--bibilili-border);
-  background: var(--bibilili-panel);
+  --bibilili-loading-gap: 12px;
+  display: grid;
+  place-items: center;
+  border-color: transparent;
+  cursor: default;
 }
 
-.bibilili-browse-panel .bibilili-browse-tail[data-state="loading"] .bibilili-source-tail-skeleton {
-  display: none;
-}
-
-.bibilili-browse-panel .bibilili-browse-tail[data-state="loading"]::after {
+.bibilili-browse-tail .bibilili-loading-view,
+.bibilili-browse-tail-label {
   display: block;
-  width: 30%;
-  height: 8px;
-  margin: 23px auto 0;
-  border-radius: 999px;
-  background: var(--bibilili-button-border);
-  animation: bibilili-source-tail-pulse 1.2s ease-in-out infinite;
-  content: "";
+}
+
+.bibilili-browse-tail-label {
+  font-weight: 500;
+  line-height: 1.5;
 }
 
 @media (max-width: 900px) {
