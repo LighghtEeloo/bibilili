@@ -61,7 +61,7 @@ validate: validate-js validate-tests validate-json validate-assets
 validate-js:
 	@for file in $(CONTENT_SCRIPT_FILES) $(PAGE_SCRIPT_FILES); do \
 		printf '%s\n' "node --check $$file"; \
-		node --check "$$file"; \
+		node --check "$$file" || exit 1; \
 	done
 
 validate-tests:
