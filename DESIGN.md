@@ -22,6 +22,8 @@ width, navigation-origin, source-route state, and the last favorite folder per
 account. `src/content-controls.js` defines shared controls, expandable search,
 extension icon paths, and popup positioning and focus.
 `src/content-favorites.js` owns the favorite-folder picker.
+`src/content-search.js` defines site search request signing and result
+adaptation.
 `src/content-operation-history.js` retains tab-local operation records and
 renders their undo and redo controls in Settings.
 `src/content-performance.js` aggregates runtime measurements in fixed-size
@@ -85,8 +87,8 @@ and network-backed content.
 Bibilili may move page-owned player, video description, and comment nodes into
 extension containers. It keeps remaining page-owned watch metadata and
 video-list roots available for observation and extraction, and it renders
-account list API records into extension-owned cards without modifying native
-account list DOM.
+account list and site search API records into extension-owned cards without
+modifying native account list DOM.
 
 Bibilili may add and remove watch-later account records through Bilibili's
 account API. The current-video favorite action may add an unsaved archive to the
@@ -1402,7 +1404,8 @@ link.
 The browse panel is the vertical, full-source presentation of the selected
 video-list source. It renders the source's video items as a grid of the same
 cards used by the list rail, grouped by source date when timestamps are
-available.
+available. The panel also has a site scope for Bilibili search, defined in Site
+Search.
 
 The panel opens from the Search tool in the rail action group and from the
 browser's find shortcut. The tool is available while a rail is open and its
@@ -1533,9 +1536,9 @@ arrive from a scan extend the rows without moving the current scroll position.
 
 ## Browse Search
 
-The panel has its own persistent search field. Its accessible name and
-placeholder name the selected source, not a broader video library. It searches
-the complete selected source rather than only the items retained by the rail.
+The panel has its own persistent search field. In source scope, its accessible
+name and placeholder name the selected source. It searches the complete
+selected source rather than only the items retained by the rail.
 Whitespace separates query terms. Each term must appear in the title or author
 as a case-insensitive, Unicode-normalized substring. Favorites searches the
 selected folder.
@@ -1628,14 +1631,52 @@ The query and filters combine conjunctively and keep source order. A filter
 change has the same effects as a query change: it updates the header count,
 suspends automatic continuation, and returns the grid to the top.
 
+## Site Search
+
+Site search is the browse panel's second scope. Source scope searches the
+selected source. Site scope searches Bilibili's video catalog through its
+search API. Both scopes use the same panel, grid, and cards.
+
+A scope switch leads the search row. It is a two-option radio group labelled
+with the selected source and Bilibili. The search field's placeholder and
+accessible name follow the scope, and switching keeps the query text. Site
+scope retains its query, results, and scroll position for the layout session,
+independent of the selected source.
+
+Site scope searches when Enter is pressed; typing alone sends no request.
+Results keep Bilibili's relevance order and form one ungrouped section. Filters
+are hidden. The header shows the submitted query and the count of loaded
+results. Clearing the query clears the results.
+
+Further pages load through the grid's tail row until Bilibili's last page, at
+most 50. One site request is active at a time. A new search cancels the
+previous request and discards its completion. Requests carry Bilibili's WBI
+signature, computed from keys in the account navigation response. The keys are
+cached for the layout session and refreshed once when a signature is rejected.
+Search does not require sign-in.
+
+The site adapter converts each result into a video item. It derives the
+canonical watch URL from the BV id, reads the title as plain text without
+Bilibili's keyword highlight markup, and reads the cover, author, view count,
+and duration. Results without a BV id or title are skipped. Result cards follow
+recommendation card rules.
+
+A failed request keeps loaded results and shows the tail retry row. A
+risk-control response replaces retry with Open on Bilibili, which opens the
+query on Bilibili's search page in a new tab.
+
+In source scope, the no-matches state also offers Search Bilibili. It switches
+to site scope and searches the current query.
+
 ## Browse Keyboard and Focus
 
 The panel is a modal dialog labelled by its source title. Opening moves focus to
 its search field. The Close control precedes the search field in tab order.
 Focus stays within the panel: Tab and Shift+Tab move through the Close control,
-the search field, the visible filter chips and clear controls, the scan retry
-control when visible, and the rendered cards, wrapping at the ends. Keyboard events inside
-the panel do not reach Bilibili's player shortcuts.
+the scope switch, the search field, the visible filter chips and clear
+controls, the scan retry control when visible, and the rendered cards, wrapping
+at the ends. Keyboard events inside the panel do not reach Bilibili's player
+shortcuts.
 
 Command+F and Control+F open the panel for the selected source and focus its
 query field. The shortcut follows the Search tool's availability: it consumes
