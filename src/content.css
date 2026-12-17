@@ -1955,6 +1955,49 @@
   gap: 10px 12px;
 }
 
+.bibilili-browse-scope {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bibilili-panel);
+}
+
+.bibilili-browse-scope-option {
+  max-width: 160px;
+  padding: 0 14px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--bibilili-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.bibilili-browse-scope-option:hover {
+  color: var(--bibilili-text);
+}
+
+.bibilili-browse-scope-option[aria-checked="true"] {
+  border-color: var(--bibilili-selected-border);
+  background: var(--bibilili-selected-bg);
+  color: var(--bibilili-selected-text);
+}
+
+.bibilili-browse-scope-option:focus-visible {
+  outline: 2px solid var(--bibilili-selected-border);
+  outline-offset: 1px;
+}
+
 .bibilili-browse-search-field {
   position: relative;
   flex: 1 1 300px;
@@ -2372,7 +2415,8 @@
 .bibilili-browse-chip:focus-visible,
 .bibilili-browse-facet-remove:focus-visible,
 .bibilili-browse-filter-clear:focus-visible,
-.bibilili-browse-empty-clear:focus-visible {
+.bibilili-browse-empty-clear:focus-visible,
+.bibilili-browse-empty-site:focus-visible {
   outline: 2px solid var(--bibilili-selected-border);
   outline-offset: 2px;
 }
@@ -2632,7 +2676,8 @@
   line-height: 20px;
 }
 
-.bibilili-browse-empty-clear {
+.bibilili-browse-empty-clear,
+.bibilili-browse-empty-site {
   height: 34px;
   margin-top: 12px;
   padding: 0 16px;
@@ -2647,12 +2692,14 @@
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 
-.bibilili-browse-empty-clear:hover {
+.bibilili-browse-empty-clear:hover,
+.bibilili-browse-empty-site:hover {
   border-color: var(--bibilili-button-hover-border);
   background: var(--bibilili-panel);
 }
 
-.bibilili-browse-empty-clear[hidden] {
+.bibilili-browse-empty-clear[hidden],
+.bibilili-browse-empty-site[hidden] {
   display: none;
 }
 

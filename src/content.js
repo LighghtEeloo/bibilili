@@ -9,6 +9,8 @@
     window.__bibililiPerformance;
   const { PerformanceMonitor } = window.__bibililiPerformanceMonitor;
   const { FavoritesView } = window.__bibililiFavorites;
+  const { SITE_SEARCH_KIND, SiteSearchAdapter, SiteSearchOutcome, WbiSigner } =
+    window.__bibililiSearch;
   const { MovedPageNodeStore, SourceRootMarker } =
     window.__bibililiLayoutState;
   const { BILIBILI_WEB_ORIGIN, BilibiliRoute } = window.__bibililiRoute;
@@ -819,7 +821,9 @@
     [SourceKind.RECOMMENDATIONS]: "sourceRecommendationsLabel",
     [SourceKind.FAVORITES]: "sourceFavoritesLabel",
     [SourceKind.WATCH_LATER]: "sourceWatchLaterLabel",
-    [SourceKind.HISTORY]: "sourceHistoryLabel"
+    [SourceKind.HISTORY]: "sourceHistoryLabel",
+    // Site search results name their continuation controls like a source.
+    [SITE_SEARCH_KIND]: "browseSiteScopeLabel"
   });
 
   const WATCH_ACTION_LABEL_MESSAGE_NAMES = Object.freeze({
@@ -877,6 +881,27 @@
     UNWATCHED: "unwatched",
     PARTIAL: "partial",
     FINISHED: "finished"
+  });
+
+  /**
+   * Closed browse panel scopes. Source scope searches the selected source;
+   * site scope searches Bilibili's video catalog.
+   */
+  const BrowseScope = Object.freeze({
+    SOURCE: "source",
+    SITE: "site"
+  });
+
+  const BROWSE_SCOPE_ORDER = Object.freeze([BrowseScope.SOURCE, BrowseScope.SITE]);
+  const BROWSE_SCOPE_ARROW_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
+
+  /**
+   * Closed browse grid empty states.
+   */
+  const BrowseEmptyState = Object.freeze({
+    NO_MATCHES: "no_matches",
+    SITE_PROMPT: "site_prompt",
+    SITE_NO_RESULTS: "site_no_results"
   });
 
   /**
@@ -4956,7 +4981,9 @@
             ...(options.headers ?? {})
           }
         });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        if (!response.ok) {
+          throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
+        }
         const payload = AccountSourceStore.parseApiPayload(await response.text());
         recorder?.endRequest(sample, !AccountSourceStore.isSuccessfulPayload(payload));
         return payload;
@@ -7465,6 +7492,8 @@
      * @param {(label: string | null) => void} [options.onVisibleSectionChange]
      * @param {(() => void) | null} [options.onFocusLoss]
      * @param {(() => void) | null} [options.onClearCriteria] Clears the query and facets from the empty state.
+     * @param {(() => void) | null} [options.onSearchSite] Searches Bilibili for the source query.
+     * @param {((source: VideoListSource) => void) | null} [options.onOpenSite] Opens a blocked site search on Bilibili.
      */
     constructor(document, options = {}) {
       this.document = document;
@@ -7473,6 +7502,8 @@
       this.onVisibleSectionChange = options.onVisibleSectionChange ?? null;
       this.onFocusLoss = options.onFocusLoss ?? null;
       this.onClearCriteria = options.onClearCriteria ?? null;
+      this.onSearchSite = options.onSearchSite ?? null;
+      this.onOpenSite = options.onOpenSite ?? null;
 
       this.root = document.createElement("div");
       this.root.id = BROWSE_GRID_ID;
@@ -7537,6 +7568,8 @@
      * @param {Array<{key: string, label: string, items: object[]}>} data.sections
      * @param {string} data.language
      * @param {boolean} data.filtered Query or facets narrow the source.
+     * @param {string} [data.emptyState] Closed BrowseEmptyState value.
+     * @param {string} [data.siteQuery] Source query offered to site search from the empty state.
      * @param {{phase: "scanning" | "error", scanned: number} | null} [data.scan]
      * @param {boolean} [data.resetScroll]
      * @param {boolean} [data.queryChanged]
@@ -7797,7 +7830,7 @@
         emptyHeight: BROWSE_EMPTY_ROW_HEIGHT,
         gap: this.metrics.gap,
         tailHeight: this.tailHeight(),
-        showEmpty: !scan
+        showEmpty: !scan && !this.tailState()
       });
     }
 
@@ -7806,11 +7839,12 @@
       return this.tailState() ? BROWSE_TAIL_ROW_HEIGHT : 0;
     }
 
-    /** @returns {"loading" | "error" | "more" | null} */
+    /** @returns {"loading" | "error" | "more" | "blocked" | null} */
     tailState() {
       const source = this.data?.source;
       if (!source || this.data?.filtered) return null;
       if (source.root !== null || !source.pagination?.hasMore) return null;
+      if (source.pagination.blocked) return "blocked";
       const status = source.pagination?.status ?? AccountSourceStatus.READY;
       if (status === AccountSourceStatus.LOADING) return "loading";
       if (status === AccountSourceStatus.ERROR) return "error";
@@ -7966,28 +8000,48 @@
             "bibilili-browse-empty-clear",
             () => this.onClearCriteria?.()
           );
-          empty.append(icon, title, hint, clear);
+          const site = UiControl.button(
+            this.document,
+            "bibilili-browse-empty-site",
+            () => this.onSearchSite?.()
+          );
+          empty.append(icon, title, hint, clear, site);
           node.append(empty);
         }
-        const title = empty.querySelector(".bibilili-browse-empty-title");
-        const text = UiStrings.message(
-          UiMessage.BROWSE_SEARCH_EMPTY,
-          this.data.language
+        const language = this.data.language;
+        const state = this.data.emptyState ?? BrowseEmptyState.NO_MATCHES;
+        const noMatches = state === BrowseEmptyState.NO_MATCHES;
+        BrowsePanel.setText(
+          empty.querySelector(".bibilili-browse-empty-title"),
+          UiStrings.message(
+            state === BrowseEmptyState.SITE_PROMPT
+              ? UiMessage.BROWSE_SITE_PROMPT
+              : UiMessage.BROWSE_SEARCH_EMPTY,
+            language
+          )
         );
-        if (title.textContent !== text) title.textContent = text;
-        const hint = empty.querySelector(".bibilili-browse-empty-hint");
-        const hintText = UiStrings.message(
-          UiMessage.BROWSE_SEARCH_EMPTY_HINT,
-          this.data.language
+        BrowsePanel.setText(
+          empty.querySelector(".bibilili-browse-empty-hint"),
+          UiStrings.message(
+            state === BrowseEmptyState.SITE_PROMPT
+              ? UiMessage.BROWSE_SITE_PROMPT_HINT
+              : state === BrowseEmptyState.SITE_NO_RESULTS
+                ? UiMessage.BROWSE_SITE_EMPTY_HINT
+                : UiMessage.BROWSE_SEARCH_EMPTY_HINT,
+            language
+          )
         );
-        if (hint.textContent !== hintText) hint.textContent = hintText;
-        const clearText = UiStrings.message(
-          UiMessage.BROWSE_SEARCH_CLEAR_ALL,
-          this.data.language
-        );
+        const clearText = UiStrings.message(UiMessage.BROWSE_SEARCH_CLEAR_ALL, language);
         const clear = empty.querySelector(".bibilili-browse-empty-clear");
-        clear.hidden = !this.onClearCriteria || !this.data.filtered;
+        clear.hidden = !noMatches || !this.onClearCriteria || !this.data.filtered;
         if (clear.textContent !== clearText) UiControl.setTextButtonLabel(clear, clearText);
+        const siteQuery = this.data.siteQuery ?? "";
+        const site = empty.querySelector(".bibilili-browse-empty-site");
+        site.hidden = !noMatches || !this.onSearchSite || !siteQuery;
+        if (!site.hidden) {
+          const siteText = UiStrings.message(UiMessage.BROWSE_SITE_SEARCH_FOR, language, [siteQuery]);
+          if (site.textContent !== siteText) UiControl.setTextButtonLabel(site, siteText);
+        }
         return node;
       }
 
@@ -8051,7 +8105,7 @@
         tail = this.document.createElement("button");
         tail.type = "button";
         tail.className = SOURCE_TAIL_CLASS + " bibilili-browse-tail";
-        tail.addEventListener("click", () => this.requestTail());
+        tail.addEventListener("click", () => this.activateTail());
         node.append(tail);
       }
 
@@ -8072,6 +8126,12 @@
       tail.disabled = false;
       tail.removeAttribute("aria-hidden");
       tail.removeAttribute("aria-busy");
+      if (state === "blocked") {
+        const blocked = UiStrings.message(UiMessage.BROWSE_SITE_BLOCKED, this.data.language);
+        if (tail.textContent !== blocked) tail.textContent = blocked;
+        UiControl.setLabel(tail, blocked);
+        return;
+      }
       const label = UiStrings.message(
         state === "error" ? UiMessage.SOURCE_MORE_RETRY_LABEL : UiMessage.SOURCE_MORE_LABEL,
         this.data.language
@@ -8128,7 +8188,7 @@
       const source = this.data?.source;
       const host = this.cardHost;
       if (!this.isOpen || !source || !host?.requestMore || this.data.filtered) return;
-      if (source.root !== null || !source.pagination?.hasMore) return;
+      if (source.root !== null || !source.pagination?.hasMore || source.pagination.blocked) return;
       const status = source.pagination?.status ?? AccountSourceStatus.READY;
       if (status !== AccountSourceStatus.READY || this.stalledKeys.has(this.data.sourceKey)) return;
       if (this.requestInFlight) return;
@@ -8140,6 +8200,26 @@
       if (!nearEnd) return;
 
       this.requestTail();
+    }
+
+    /** Opens a blocked site search on Bilibili, or requests the next page. */
+    activateTail() {
+      if (this.tailState() === "blocked") {
+        this.onOpenSite?.(this.data.source);
+        return;
+      }
+      this.requestTail();
+    }
+
+    /**
+     * Restores a retained position after the grid switches to other content.
+     *
+     * @param {{key: string, offset: number} | {scrollTop: number}} anchor
+     */
+    scrollToAnchor(anchor) {
+      if (!anchor || !this.layout) return;
+      this.restoreAnchor(anchor, false);
+      this.render();
     }
 
     /** Starts an explicit or automatic continuation request. */
@@ -8948,7 +9028,197 @@
    * @property {(() => BrowseGridMetrics) | null} [measure] Optional geometry source.
    * @property {(source: VideoListSource) => Promise<VideoListSource | null>} [scanPage] Loads one account continuation page for a source scan.
    * @property {number} [scanDebounceMs] Delay before a source scan starts.
+   * @property {SiteSearchRequests | null} [site] Network access that enables site scope.
    */
+
+  /**
+   * @typedef {object} SiteSearchRequests
+   * @property {(url: string, signal: AbortSignal) => Promise<object>} search JSON payload for one signed search URL.
+   * @property {(signal: AbortSignal) => Promise<object>} nav Account navigation payload carrying WBI keys.
+   * @property {(url: string) => void} [openPage] Opens Bilibili's search page in a new tab.
+   */
+
+  /**
+   * Holds the browse panel's site search for the layout session: the submitted
+   * query, retained result pages, and one active request. Its source record
+   * reuses account pagination states, so the browse grid drives continuation
+   * and retry unchanged.
+   */
+  class SiteSearchSession {
+    /**
+     * @param {SiteSearchRequests} requests
+     * @param {() => string} language UI language for result metadata.
+     * @param {() => void} onChange
+     */
+    constructor(requests, language, onChange) {
+      this.requests = requests;
+      this.language = language;
+      this.onChange = onChange;
+      /** Signing keys cached for the layout session. */
+      this.keys = null;
+      /** Increments per submitted query so each search is a new grid source. */
+      this.searchId = 0;
+      this.controller = null;
+      this.query = "";
+      /** @type {VideoItem[]} */
+      this.items = [];
+      this.page = 0;
+      this.pageCount = 0;
+      this.status = AccountSourceStatus.READY;
+      /** Risk control stopped this search; Bilibili's own page takes over. */
+      this.blocked = false;
+      this.record = null;
+    }
+
+    /** @returns {string} Grid source key for the current search. */
+    get key() {
+      return SITE_SEARCH_KIND + ":" + this.searchId;
+    }
+
+    /**
+     * Returns the results as a browse source, or null before a submission.
+     * Page zero means the first page has not loaded, so a failed first page
+     * keeps a retry row.
+     *
+     * @returns {VideoListSource | null}
+     */
+    source() {
+      if (!this.query) return null;
+      this.record ??= {
+        kind: SITE_SEARCH_KIND,
+        root: null,
+        items: this.items,
+        pagination: {
+          hasMore: this.blocked || this.page === 0 || this.page < this.pageCount,
+          status: this.status,
+          blocked: this.blocked
+        }
+      };
+      return this.record;
+    }
+
+    /**
+     * Replaces the search. An empty query clears the results.
+     *
+     * @param {string} query
+     * @returns {Promise<void>}
+     */
+    search(query) {
+      this.cancel();
+      this.searchId += 1;
+      this.query = String(query ?? "").trim();
+      this.items = [];
+      this.page = 0;
+      this.pageCount = 0;
+      this.blocked = false;
+      this.status = AccountSourceStatus.READY;
+      if (this.query) return this.load(1);
+      this.changed();
+      return Promise.resolve();
+    }
+
+    /**
+     * Loads the next page, or retries a failed one.
+     *
+     * @returns {Promise<void>}
+     */
+    more() {
+      const source = this.source();
+      if (!source || this.blocked || this.controller || !source.pagination.hasMore) {
+        return Promise.resolve();
+      }
+      return this.load(this.page + 1);
+    }
+
+    /** Aborts the active request and discards its completion. */
+    cancel() {
+      this.controller?.abort();
+      this.controller = null;
+    }
+
+    /**
+     * @param {number} page
+     * @returns {Promise<void>}
+     */
+    async load(page) {
+      const controller = new AbortController();
+      this.controller = controller;
+      this.status = AccountSourceStatus.LOADING;
+      this.changed();
+
+      let payload = null;
+      try {
+        payload = await this.fetchPage(this.query, page, controller.signal);
+      } catch (_error) {
+        payload = null;
+      }
+      if (this.controller !== controller) return;
+      this.controller = null;
+
+      const outcome = SiteSearchAdapter.outcome(payload);
+      if (outcome === SiteSearchOutcome.RESULTS) {
+        const known = new Set(this.items.map((item) => item.targetUrl));
+        const added = SiteSearchAdapter.itemsFromPayload(payload, this.language())
+          .filter((item) => !known.has(item.targetUrl) && known.add(item.targetUrl));
+        this.items = [...this.items, ...added];
+        this.page = page;
+        this.pageCount = SiteSearchAdapter.pageCount(payload);
+        this.status = AccountSourceStatus.READY;
+      } else {
+        this.blocked = outcome === SiteSearchOutcome.BLOCKED;
+        this.status = this.blocked ? AccountSourceStatus.READY : AccountSourceStatus.ERROR;
+      }
+      this.changed();
+    }
+
+    /**
+     * Requests one signed page. A rejected signature refreshes the keys once.
+     *
+     * @param {string} query
+     * @param {number} page
+     * @param {AbortSignal} signal
+     * @returns {Promise<object | null>}
+     */
+    async fetchPage(query, page, signal) {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (!this.keys || attempt > 0) {
+          this.keys = WbiSigner.keysFromNav(await this.requests.nav(signal));
+        }
+        if (!this.keys) return null;
+        const payload = await this.requests.search(
+          SiteSearchAdapter.requestUrl(query, page, this.keys),
+          signal
+        );
+        if (SiteSearchAdapter.outcome(payload) !== SiteSearchOutcome.REJECTED) return payload;
+      }
+      return null;
+    }
+
+    /** Publishes a new source record. */
+    changed() {
+      this.record = null;
+      this.onChange();
+    }
+
+    /**
+     * Requests one search payload with page cookies.
+     *
+     * Note: Bilibili's risk control can reject search with HTTP 412.
+     *
+     * @param {string} url
+     * @param {AbortSignal} signal
+     * @param {RuntimePerformance | null} [recorder]
+     * @returns {Promise<object>}
+     */
+    static async requestPayload(url, signal, recorder = null) {
+      try {
+        return await AccountSourceStore.fetchApiPayload(url, signal, recorder);
+      } catch (error) {
+        if (error?.status === 412) return { code: -412 };
+        throw error;
+      }
+    }
+  }
 
   /**
    * Owns the browse panel: a modal bottom sheet inside the layout root. The
@@ -8966,7 +9236,29 @@
       this.root = root;
       this.onClose = options.onClose ?? null;
       this.onFocusFallback = options.onFocusFallback ?? null;
-      this.cardHost = options.cardHost ?? null;
+      /** @type {SiteSearchSession | null} Present when site scope is available. */
+      this.site = options.site
+        ? new SiteSearchSession(options.site, () => this.language, () => this.handleSiteChange())
+        : null;
+      this.openPage = options.site?.openPage ?? null;
+      const cardHost = options.cardHost ?? null;
+      this.cardHost = cardHost && this.site
+        ? {
+            ...cardHost,
+            requestMore: (source) => source?.kind === SITE_SEARCH_KIND
+              ? this.site.more()
+              : cardHost.requestMore?.(source)
+          }
+        : cardHost;
+      this.scope = BrowseScope.SOURCE;
+      /** Field text retained by site scope; source scope keeps `query`. */
+      this.siteText = "";
+      /**
+       * Retained grid positions by scope, keyed by grid source.
+       * @type {Record<string, {key: string, anchor: object} | null>}
+       */
+      this.positions = { [BrowseScope.SOURCE]: null, [BrowseScope.SITE]: null };
+      this.sourceTitle = "";
       this.scanPage = options.scanPage ?? null;
       this.scanDebounceMs = Number.isFinite(options.scanDebounceMs)
         ? Math.max(0, options.scanDebounceMs)
@@ -9044,7 +9336,8 @@
       this.searchInput.autocomplete = "off";
       this.searchInput.setAttribute("aria-controls", BROWSE_GRID_ID);
       this.searchInput.addEventListener("input", () => {
-        this.applyQuery(this.searchInput.value);
+        if (this.scope === BrowseScope.SITE) this.siteText = this.searchInput.value;
+        else this.applyQuery(this.searchInput.value);
       });
       this.searchField = document.createElement("div");
       this.searchField.className = "bibilili-browse-search-field";
@@ -9057,6 +9350,25 @@
         },
         bounds: () => this.panel
       });
+      this.scopeSwitch = null;
+      /** @type {Map<string, HTMLButtonElement>} */
+      this.scopeButtons = new Map();
+      if (this.site) {
+        this.scopeSwitch = document.createElement("div");
+        this.scopeSwitch.className = "bibilili-browse-scope";
+        this.scopeSwitch.setAttribute("role", "radiogroup");
+        for (const scope of BROWSE_SCOPE_ORDER) {
+          const button = UiControl.button(document, "bibilili-browse-scope-option", () => {
+            this.setScope(scope);
+            this.searchInput.focus?.({ preventScroll: true });
+          });
+          button.setAttribute("role", "radio");
+          button.dataset.scope = scope;
+          this.scopeButtons.set(scope, button);
+          this.scopeSwitch.append(button);
+        }
+        this.searchRow.append(this.scopeSwitch);
+      }
       this.searchRow.append(this.searchField, this.filterBar.root);
       this.visibilityHandler = () => {
         if (this.isOpen && this.document.visibilityState === "visible") {
@@ -9090,7 +9402,9 @@
         measure: options.measure ?? null,
         onVisibleSectionChange: (label) => this.setVisibleDate(label),
         onFocusLoss: () => this.searchInput.focus?.({ preventScroll: true }),
-        onClearCriteria: () => this.clearSearch()
+        onClearCriteria: () => this.clearSearch(),
+        onSearchSite: this.site ? () => this.searchSiteFromSource() : null,
+        onOpenSite: () => this.openSitePage()
       });
       this.body.append(this.grid.root);
 
@@ -9134,10 +9448,15 @@
      * @param {number} content.count
      * @param {string} content.language
      * @param {VideoListSource | null} [content.source]
+     * @param {string | null} [content.scope] Closed BrowseScope value; the last scope by default.
      */
     open(content) {
-      const { anchor = null, title, count, language } = content;
+      const { anchor = null, title, count, language, scope = null } = content;
       if (anchor) this.anchor = anchor;
+      if (scope && this.site && BROWSE_SCOPE_ORDER.includes(scope) && scope !== this.scope) {
+        this.scope = scope;
+        this.searchInput.value = scope === BrowseScope.SITE ? this.siteText : this.query;
+      }
       this.setContent({
         title,
         count,
@@ -9153,7 +9472,7 @@
       }
       this.grid.open();
       this.focusInitial();
-      if (this.hasCriteria() && this.canScan()) {
+      if (this.scope === BrowseScope.SOURCE && this.hasCriteria() && this.canScan()) {
         this.prepareScan({ immediate: true });
         this.renderContent();
       }
@@ -9190,17 +9509,20 @@
         this.filterBar.closeMenus();
         this.query = "";
         this.filters = BrowseFilters.empty();
-        this.searchInput.value = "";
+        this.positions[BrowseScope.SOURCE] = null;
+        if (this.scope === BrowseScope.SOURCE) this.searchInput.value = "";
       }
 
       this.source = source;
       this.sourceKey = sourceKey;
       this.headerCount = typeof count === "number" ? count : source?.items.length ?? 0;
-      if (typeof title === "string" && this.title.textContent !== title) {
-        this.title.textContent = title;
-      }
+      if (typeof title === "string") this.sourceTitle = title;
       this.setLabels();
-      this.renderContent({ resetScroll: sourceChanged, queryChanged: sourceChanged });
+      const sourceScope = this.scope === BrowseScope.SOURCE;
+      this.renderContent({
+        resetScroll: sourceChanged && sourceScope,
+        queryChanged: sourceChanged && sourceScope
+      });
       this.notifySourceUpdated();
     }
 
@@ -9210,19 +9532,95 @@
         this.closeButton,
         UiStrings.message(UiMessage.CLOSE_LABEL, this.language)
       );
-      const searchLabel = UiStrings.message(UiMessage.BROWSE_SEARCH_LABEL, this.language);
-      UiControl.setLabel(this.searchInput, searchLabel);
-      this.searchInput.placeholder = searchLabel;
+      this.renderScope();
+    }
+
+    /** Applies the scope to the title, search field, filters, and switch. */
+    renderScope() {
+      const site = this.scope === BrowseScope.SITE;
+      const message = (name, substitutions) => UiStrings.message(name, this.language, substitutions);
+      this.panel.dataset.scope = this.scope;
+      const siteQuery = this.site?.query ?? "";
+      BrowsePanel.setText(this.title, site
+        ? siteQuery
+          ? message(UiMessage.BROWSE_SITE_TITLE, [siteQuery])
+          : message(UiMessage.BROWSE_SITE_SCOPE_LABEL)
+        : this.sourceTitle);
+      const searchLabel = message(site ? UiMessage.BROWSE_SITE_SEARCH_LABEL : UiMessage.BROWSE_SEARCH_LABEL);
+      if (this.searchInput.placeholder !== searchLabel) {
+        UiControl.setLabel(this.searchInput, searchLabel);
+        this.searchInput.placeholder = searchLabel;
+      }
+      if (!this.scopeSwitch) return;
+      this.scopeSwitch.setAttribute("aria-label", message(UiMessage.BROWSE_SCOPE_LABEL));
+      for (const [scope, button] of this.scopeButtons) {
+        const checked = scope === this.scope;
+        button.setAttribute("aria-checked", String(checked));
+        button.tabIndex = checked ? 0 : -1;
+        BrowsePanel.setText(button, scope === BrowseScope.SITE
+          ? message(UiMessage.BROWSE_SITE_SCOPE_LABEL)
+          : this.source ? UiStrings.sourceLabel(this.source.kind, this.language) : this.sourceTitle);
+        if (scope === BrowseScope.SOURCE) button.title = this.sourceTitle;
+      }
     }
 
     /**
-     * Rebuilds the filtered grouping and virtual rows.
+     * Rebuilds the rows for the current scope. Entering a scope from other
+     * content restores its retained position unless the scroll resets.
      *
      * @param {object} [options]
      * @param {boolean} [options.resetScroll]
      * @param {boolean} [options.queryChanged]
      */
     renderContent({ resetScroll = false, queryChanged = false } = {}) {
+      const previousKey = this.grid.data?.sourceKey ?? null;
+      if (this.scope === BrowseScope.SITE) this.renderSiteContent();
+      else this.renderSourceContent({ resetScroll, queryChanged });
+      this.renderScope();
+      const key = this.grid.data?.sourceKey ?? null;
+      const saved = this.positions[this.scope];
+      if (!resetScroll && key && key !== previousKey && saved?.key === key) {
+        this.grid.scrollToAnchor(saved.anchor);
+      }
+    }
+
+    /** Renders site results in Bilibili's order as one ungrouped section. */
+    renderSiteContent() {
+      const source = this.site.source();
+      const keyCounts = new Map();
+      const entries = (source?.items ?? []).map((item) => ({
+        item,
+        timestamp: item.timestamp,
+        key: this.cardHost
+          ? this.cardHost.keyFor(item, keyCounts)
+          : "site:" + item.targetUrl,
+        isCurrent: false
+      }));
+      this.sections = BrowseDateGrouping.build(entries, this.language);
+      this.facets = null;
+      this.filteredCount = entries.length;
+      this.renderHeaderCount();
+      this.grid.setData({
+        source,
+        sourceKey: this.site.key,
+        sections: this.sections,
+        language: this.language,
+        filtered: false,
+        emptyState: source ? BrowseEmptyState.SITE_NO_RESULTS : BrowseEmptyState.SITE_PROMPT,
+        scan: null
+      });
+      this.filterBar.render(null, BrowseFilters.empty(), this.language);
+      this.renderScanStatus();
+    }
+
+    /**
+     * Rebuilds the selected source's filtered grouping and virtual rows.
+     *
+     * @param {object} [options]
+     * @param {boolean} [options.resetScroll]
+     * @param {boolean} [options.queryChanged]
+     */
+    renderSourceContent({ resetScroll = false, queryChanged = false } = {}) {
       const items = this.source?.items ?? [];
       const filtered = BrowseFilters.apply(items, this.query, this.filters);
       this.facets = this.source ? BrowseFilters.facets(items, this.query, this.filters) : null;
@@ -9246,6 +9644,8 @@
         sections: this.sections,
         language: this.language,
         filtered: this.hasCriteria(),
+        emptyState: BrowseEmptyState.NO_MATCHES,
+        siteQuery: this.site ? this.query.trim() : "",
         scan: this.scanState,
         resetScroll,
         queryChanged
@@ -9296,8 +9696,17 @@
      * the matching count against the retained source count.
      */
     renderHeaderCount() {
-      const count = this.source ? this.filteredCount : this.headerCount;
       const format = new Intl.NumberFormat(UiStrings.numberLocale(this.language));
+      if (this.scope === BrowseScope.SITE) {
+        const text = this.site.query
+          ? UiStrings.message(UiMessage.BROWSE_ITEM_COUNT_LABEL, this.language, [
+              format.format(this.site.items.length)
+            ])
+          : "";
+        BrowsePanel.setText(this.count, text);
+        return;
+      }
+      const count = this.source ? this.filteredCount : this.headerCount;
       const filtered = Boolean(this.source && this.hasCriteria());
       const label = filtered
         ? format.format(count) + " / " + format.format(this.headerCount)
@@ -9357,6 +9766,15 @@
      * @returns {boolean} Whether anything was cleared.
      */
     clearSearch() {
+      if (this.scope === BrowseScope.SITE) {
+        if (!this.searchInput.value && !this.site.query) return false;
+        this.searchInput.value = "";
+        this.siteText = "";
+        this.positions[BrowseScope.SITE] = null;
+        void this.site.search("");
+        this.searchInput.focus?.({ preventScroll: true });
+        return true;
+      }
       const hadQuery = Boolean(this.searchInput?.value || this.query);
       const hadFilters = BrowseFilters.isActive(this.filters);
       if (!hadQuery && !hadFilters) return false;
@@ -9501,7 +9919,7 @@
       const count = source.items?.length ?? 0;
       this.scanState = { phase: "scanning", scanned: count };
       this.setContent({
-        title: this.title.textContent,
+        title: this.sourceTitle,
         count,
         language: this.language,
         source
@@ -9621,6 +10039,22 @@
 
       if (this.filterBar.handleKeydown(event)) return;
 
+      if (event.key === "Enter" && !event.isComposing &&
+          event.target === this.searchInput && this.scope === BrowseScope.SITE) {
+        event.preventDefault();
+        this.submitSite(this.searchInput.value);
+        return;
+      }
+
+      if (BROWSE_SCOPE_ARROW_KEYS.has(event.key) && event.target?.dataset?.scope &&
+          this.scopeButtons.get(event.target.dataset.scope) === event.target) {
+        event.preventDefault();
+        const next = this.scope === BrowseScope.SITE ? BrowseScope.SOURCE : BrowseScope.SITE;
+        this.setScope(next);
+        this.scopeButtons.get(next)?.focus?.({ preventScroll: true });
+        return;
+      }
+
       if (event.key === "Escape" && !event.isComposing) {
         event.preventDefault();
         if (this.clearSearch()) return;
@@ -9659,6 +10093,7 @@
      */
     close(restoreFocus = false) {
       if (!this.isOpen) return;
+      this.rememberPosition();
       this.stopScan();
       this.filterBar.closeMenus();
       this.isOpen = false;
@@ -9685,14 +10120,18 @@
       }
     }
 
-    /** Clears the source instance, query, facets, and scroll for a new page session. */
+    /**
+     * Clears the source instance, query, facets, and scroll for a new page
+     * session. Site scope lasts for the layout session and keeps its search.
+     */
     resetSession() {
       this.close(false);
       this.stopScan();
       this.query = "";
       this.filters = BrowseFilters.empty();
       this.facets = null;
-      this.searchInput.value = "";
+      this.searchInput.value = this.scope === BrowseScope.SITE ? this.siteText : "";
+      this.positions[BrowseScope.SOURCE] = null;
       this.source = null;
       this.sourceKey = null;
       this.sections = [];
@@ -9703,8 +10142,74 @@
       this.grid.reset();
     }
 
+    /**
+     * Switches scope. The field text carries into the new scope, so source
+     * scope filters by it and site scope searches it on Enter.
+     *
+     * @param {string} scope Closed BrowseScope value.
+     */
+    setScope(scope) {
+      if (!this.site || !BROWSE_SCOPE_ORDER.includes(scope) || scope === this.scope) return;
+      this.rememberPosition();
+      this.filterBar.closeMenus();
+      const text = this.searchInput.value;
+      this.scope = scope;
+      if (scope === BrowseScope.SITE) {
+        this.stopScan();
+        this.siteText = text;
+        this.renderContent();
+        return;
+      }
+      if (text !== this.query) {
+        this.query = text;
+        this.prepareScan();
+        this.renderContent({ resetScroll: true, queryChanged: true });
+        return;
+      }
+      if (this.hasCriteria() && this.canScan()) this.prepareScan({ immediate: true });
+      this.renderContent();
+    }
+
+    /**
+     * Submits the field text as a site search.
+     *
+     * @param {string} text
+     */
+    submitSite(text) {
+      this.siteText = text;
+      this.positions[BrowseScope.SITE] = null;
+      void this.site?.search(text);
+    }
+
+    /** Searches Bilibili for the source query from the no-matches state. */
+    searchSiteFromSource() {
+      const text = this.searchInput.value;
+      this.setScope(BrowseScope.SITE);
+      this.submitSite(text);
+      this.searchInput.focus?.({ preventScroll: true });
+    }
+
+    /** Opens the current site query on Bilibili's search page. */
+    openSitePage() {
+      const query = this.site?.query;
+      if (query) this.openPage?.(SiteSearchAdapter.pageUrl(query));
+    }
+
+    /** Renders site results as their requests progress. */
+    handleSiteChange() {
+      if (this.isOpen && this.scope === BrowseScope.SITE) this.renderContent();
+    }
+
+    /** Retains the grid position for the scope that owns the current rows. */
+    rememberPosition() {
+      const key = this.grid.data?.sourceKey;
+      const anchor = key ? this.grid.captureAnchor() : null;
+      if (anchor) this.positions[this.scope] = { key, anchor };
+    }
+
     /** Removes the owned sheet and scrim. */
     destroy() {
+      this.site?.cancel();
       this.stopScan();
       this.grid.stop();
       this.close(false);
@@ -10142,7 +10647,12 @@
           setDemand: (items) => this.videoPreviews.setDemand(items),
           requestMore: (source) => this.requestBrowseContinuation(source)
         },
-        scanPage: (source) => Promise.resolve(this.onBrowseScan?.(source) ?? null)
+        scanPage: (source) => Promise.resolve(this.onBrowseScan?.(source) ?? null),
+        site: {
+          search: (url, signal) => SiteSearchSession.requestPayload(url, signal, this.performance),
+          nav: (signal) => AccountSourceStore.fetchApiPayload(ACCOUNT_NAV_URL, signal, this.performance),
+          openPage: (url) => window.open(url, "_blank", "noopener")
+        }
       });
       // Note: Chrome and Firefox dispatch the find shortcut to the document, so
       // capture phase keeps the browser find bar out of this decision.
@@ -11501,9 +12011,10 @@
     /**
      * Opens the browse panel for the selected source.
      *
+     * @param {string | null} [scope] Closed BrowseScope value; the last scope by default.
      * @returns {boolean} Whether the panel opened.
      */
-    openBrowsePanel() {
+    openBrowsePanel(scope = null) {
       if (!this.canOpenBrowsePanel()) return false;
       const source = this.selectedSource(this.currentSources);
       this.browsePanel.open({
@@ -11511,7 +12022,8 @@
         title: this.sourceDisplayLabel(source),
         count: source.items.length,
         language: this.language,
-        source
+        source,
+        scope
       });
       this.railSearchButton?.setAttribute("aria-expanded", "true");
       return true;
@@ -11549,7 +12061,7 @@
 
       if (!this.canOpenBrowsePanel()) return;
       this.closeExtensionPopups();
-      this.openBrowsePanel();
+      this.openBrowsePanel(BrowseScope.SOURCE);
       event.preventDefault();
       event.stopPropagation();
     }
@@ -14144,7 +14656,8 @@
       return (
         sourceKind === SourceKind.COLLECTION ||
         sourceKind === SourceKind.RECOMMENDATIONS ||
-        sourceKind === SourceKind.FAVORITES
+        sourceKind === SourceKind.FAVORITES ||
+        sourceKind === SITE_SEARCH_KIND
       );
     }
 
@@ -14519,7 +15032,7 @@
 
       if (
         !sourceKind ||
-        !SOURCE_ORDER.includes(sourceKind) ||
+        !(SOURCE_ORDER.includes(sourceKind) || sourceKind === SITE_SEARCH_KIND) ||
         (link.target && link.target.toLowerCase() !== "_self") ||
         link.getAttribute("download") !== null ||
         !this.onVideoCardNavigate
@@ -16475,7 +16988,7 @@
    * @property {string} targetUrl Required navigation target.
    * @property {string} title Required display title.
    * @property {string | null} thumbnailUrl Optional thumbnail image.
-   * @property {string} sourceKind Closed source kind.
+   * @property {string} sourceKind Closed source kind, or the site search card kind.
    * @property {boolean} [isCurrent] Native collection current-row marker.
    * @property {string | null} duration Optional compact duration.
    * @property {string | null} author Optional author label.
@@ -16716,11 +17229,13 @@
       BrowseGrid,
       BrowsePanel,
       BrowseRowLayout,
+      BrowseScope,
       BrowseStatusFilter,
       ListSearch,
       LayoutRoot,
       RailWindow,
       RegionDiscovery,
+      SiteSearchSession,
       SourceAdapter,
       WatchActionKind,
       SourceKind,

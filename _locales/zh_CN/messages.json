@@ -831,5 +831,41 @@
   },
   "performancePreviewRecords": {
     "message": "内存中的封面记录"
+  },
+  "browseScopeLabel": {
+    "message": "搜索范围",
+    "description": "Radio group that chooses between searching the selected source and Bilibili."
+  },
+  "browseSiteScopeLabel": {
+    "message": "哔哩哔哩",
+    "description": "Browse panel scope option and title for Bilibili site search."
+  },
+  "browseSiteSearchLabel": {
+    "message": "搜索哔哩哔哩",
+    "description": "Accessible name and placeholder for the site search field."
+  },
+  "browseSiteTitle": {
+    "message": "哔哩哔哩 · $1",
+    "description": "Browse panel title for site search results; $1 is the submitted query."
+  },
+  "browseSitePrompt": {
+    "message": "搜索哔哩哔哩视频",
+    "description": "Site scope empty state before a query is submitted."
+  },
+  "browseSitePromptHint": {
+    "message": "输入关键词后按 Enter。",
+    "description": "Hint under the site scope empty state."
+  },
+  "browseSiteEmptyHint": {
+    "message": "试试其他关键词，或按 Esc 清除。",
+    "description": "Hint when a site search returns no videos."
+  },
+  "browseSiteSearchFor": {
+    "message": "在哔哩哔哩搜索“$1”",
+    "description": "Empty-state control that searches Bilibili for the source query; $1 is the query."
+  },
+  "browseSiteBlocked": {
+    "message": "哔哩哔哩需要验证，前往哔哩哔哩搜索",
+    "description": "Site search tail control after risk control; opens Bilibili's search page in a new tab."
   }
 }

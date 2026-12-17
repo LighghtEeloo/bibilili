@@ -831,5 +831,41 @@
   },
   "performancePreviewRecords": {
     "message": "Preview records in memory"
+  },
+  "browseScopeLabel": {
+    "message": "Search scope",
+    "description": "Radio group that chooses between searching the selected source and Bilibili."
+  },
+  "browseSiteScopeLabel": {
+    "message": "Bilibili",
+    "description": "Browse panel scope option and title for Bilibili site search."
+  },
+  "browseSiteSearchLabel": {
+    "message": "Search Bilibili",
+    "description": "Accessible name and placeholder for the site search field."
+  },
+  "browseSiteTitle": {
+    "message": "Bilibili · $1",
+    "description": "Browse panel title for site search results; $1 is the submitted query."
+  },
+  "browseSitePrompt": {
+    "message": "Search Bilibili videos",
+    "description": "Site scope empty state before a query is submitted."
+  },
+  "browseSitePromptHint": {
+    "message": "Type keywords and press Enter.",
+    "description": "Hint under the site scope empty state."
+  },
+  "browseSiteEmptyHint": {
+    "message": "Try other keywords, or press Esc to clear them.",
+    "description": "Hint when a site search returns no videos."
+  },
+  "browseSiteSearchFor": {
+    "message": "Search Bilibili for “$1”",
+    "description": "Empty-state control that searches Bilibili for the source query; $1 is the query."
+  },
+  "browseSiteBlocked": {
+    "message": "Bilibili requires verification. Open on Bilibili",
+    "description": "Site search tail control after risk control; opens Bilibili's search page in a new tab."
   }
 }

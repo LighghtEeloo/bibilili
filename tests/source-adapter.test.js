@@ -695,3 +695,28 @@ test("modified, canceled, download, and new-tab card clicks retain browser behav
   layout.handleVideoCardLinkClick(event);
   assert.deepEqual(calls, [[SourceKind.COLLECTION, link.href, event, undefined]]);
 });
+
+test("site search cards navigate in place and offer watch later", (t) => {
+  const previousHTMLElement = global.HTMLElement;
+  global.HTMLElement = FakeElement;
+  t.after(() => { global.HTMLElement = previousHTMLElement; });
+  const { SITE_SEARCH_KIND } = global.__bibililiSearch;
+  const layout = new LayoutRoot({});
+  const card = new FakeElement({}, { className: "bibilili-video-card" });
+  card.dataset = { bibililiCardSourceKind: SITE_SEARCH_KIND };
+  const link = new FakeAnchorElement({ href: "/video/BV1xx411c7mD" });
+  link.href = "https://www.bilibili.com/video/BV1xx411c7mD";
+  card.append(link);
+  const calls = [];
+  layout.onVideoCardNavigate = (...args) => calls.push(args);
+  const event = { button: 0, currentTarget: link };
+
+  layout.handleVideoCardLinkClick(event);
+  assert.deepEqual(calls, [[SITE_SEARCH_KIND, link.href, event, undefined]]);
+  assert.equal(LayoutRoot.sourceSupportsWatchLaterAdd(SITE_SEARCH_KIND), true);
+  assert.equal(LayoutRoot.sourceHighlightsCurrentCard(SITE_SEARCH_KIND), false);
+
+  card.dataset.bibililiCardSourceKind = "unknown";
+  layout.handleVideoCardLinkClick(event);
+  assert.equal(calls.length, 1);
+});

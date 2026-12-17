@@ -1641,7 +1641,8 @@ A scope switch leads the search row. It is a two-option radio group labelled
 with the selected source and Bilibili. The search field's placeholder and
 accessible name follow the scope, and switching keeps the query text. Site
 scope retains its query, results, and scroll position for the layout session,
-independent of the selected source.
+independent of the selected source. The Search tool reopens the last scope; the
+find shortcut opens source scope.
 
 Site scope searches when Enter is pressed; typing alone sends no request.
 Results keep Bilibili's relevance order and form one ungrouped section. Filters
