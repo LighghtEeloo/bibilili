@@ -72,6 +72,7 @@ function loadContentRuntime() {
   require("../../src/content-storage.js");
   require("../../src/content-controls.js");
   require("../../src/content-favorites.js");
+  require("../../src/content-search.js");
   require("../../src/content-performance.js");
   require("../../src/content-performance-monitor.js");
   require("../../src/content-performance-view.js");

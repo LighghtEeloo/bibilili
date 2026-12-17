@@ -51,6 +51,7 @@
         "src/content-storage.js",
         "src/content-controls.js",
         "src/content-favorites.js",
+        "src/content-search.js",
         "src/content-performance.js",
         "src/content-performance-monitor.js",
         "src/content-performance-view.js",
