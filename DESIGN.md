@@ -75,8 +75,9 @@ browse panel.
 Bibilili owns the loading cover, layout root, stage, panes, video header, list dock,
 source bar, video description presentation, watch action group,
 current-video watch-later control, list rail, browse panel, video cards,
-watch-later mutation controls, Settings, More, and favorite-folder popups,
-extension classes, and bookkeeping attributes.
+watch-later mutation controls, Settings, More, favorite-folder, and cache
+popups, the cache panel, cache status controls, extension classes, and
+bookkeeping attributes.
 Bilibili owns the player, comments, source roots, links, native watch metadata,
 native uploader card, watch action triggers, account controls, account lists,
 and network-backed content.
@@ -184,14 +185,15 @@ storage is available. Storage events apply changes to other open Bilibili tabs.
 Settings manages extension preferences on the watch page. Its button follows
 the activation control onto the native page when the layout is disabled and
 sits at the end of the dock when enabled. The same button opens a nonmodal popup
-with Features, Rail, Action bar, Operation history, and Performance tabs.
+with Features, Rail, Action bar, Cache, Operation history, and Performance tabs.
 Operation history and Performance require their respective features to be
 enabled.
 
 The Settings view selector starts the Features tab. Concise is the default and
 shows UI language, description and tags, and in-page video switching.
 Fully fledged adds thumbnail enrichment, favorite click behavior, and operation
-history. Advanced adds performance recording, exposing every feature setting.
+history, and the Cache tab. Advanced adds performance recording, exposing every
+feature setting.
 View modes control the rows in Features and preserve tab availability, the
 selected tab, feature values, rail and source choices, and action placements.
 
@@ -336,6 +338,171 @@ Failure shows the request error in the detail line and keeps the retry button
 unchanged. A submitted mutation finishes if the history view closes or the
 feature is disabled. Its completed state remains available when history
 reopens.
+
+## Local Cache
+
+Local Cache saves a watch video as ordinary files in a user-owned folder.
+Caching is an explicit action. The transformed layout, playback, comments,
+and video lists operate without it.
+
+The feature has two parts. Bibilili owns the cache watch action, cache popup,
+cache panel, Cache tab, and status presentation. The Bibilili Cache Service
+(`bibilili-cache`) is a local process that owns download jobs, downloader
+invocation, filesystem writes, and the cache folder. Completed entries are
+discovered by scanning the cache folder.
+
+The Cache Service exposes a loopback HTTP endpoint on 127.0.0.1 and requires a
+per-installation token on every request. The extension reaches the service
+through a minimal background relay: a Chrome service worker or a Firefox event
+page. Content scripts do not address the service directly.
+
+The service keeps its job queue in its own data directory. The queue persists
+across browser closes, extension reloads, and service restarts. On restart,
+queued jobs run in order, and an interrupted download continues from retained
+temporary data.
+
+The service invokes yt-dlp for downloads and ffmpeg for merging. Process
+arguments are passed directly without a shell. A BBDown backend serves the
+same job contract for Bilibili-specific media such as danmaku.
+
+Login state belongs to the Cache Service. yt-dlp reads cookies from a
+configured browser profile or cookies file. The extension neither receives nor
+stores Bilibili cookies. Cookie-source failures surface as service states with
+their remedy.
+
+Quality choices are Best available, 1080P, 720P, 480P, and Audio only. Best
+available is the default. Each resolution ceiling selects the highest
+available stream at or below it. The cache record stores actual quality,
+resolution, and codecs. A completed stream below the requested ceiling shows
+its actual quality with the login explanation that applies.
+
+The container preference is Automatic, MP4, or MKV. Automatic writes MP4 when
+the streams fit without re-encoding and MKV otherwise. Subtitles and cover
+images are optional companions, enabled by default.
+
+The cache folder is a Cache Service setting. It defaults to a Bibilili folder
+in the platform video directory. Each cache entry is one media file with one
+matching cache record. The media file and record share a basename, such as
+`[Title] [BV1xx411c7mD] [P1] [1080P].mp4` and its `.bibilili.json` record.
+Bangumi entries use the episode identity in place of the archive page pair.
+The name carries the title, watch identity, archive page when present, and
+actual quality. Titles are sanitized for the filesystem and truncated on UTF-8
+character boundaries. Identity and cache matching do not depend on the title.
+
+A cache record is plain JSON. It contains the record schema version, watch
+identity, archive page when present, title, uploader, source URL, requested
+quality ceiling, actual quality, resolution, codecs, container, duration,
+completion time, service and downloader versions, and companion filenames.
+Companion subtitles share the media basename and a language suffix. The cover
+uses a `.cover.jpg` suffix.
+
+The service stages each job in `.incoming/<job-id>` inside the cache folder.
+A cache entry enters the cache folder as a complete media, record, and
+companion set after the merge succeeds. Re-caching stages a new entry and
+replaces the existing entry only after the new entry completes. The previous
+entry stays available throughout. Failure retains staged files for resume.
+Cancellation removes the job's staged directory. Temporary cleanup removes
+staged directories without active jobs.
+
+The service removes completed entries only through explicit deletion. Deletion
+requires confirmation and removes the media file, cache record, and companion
+files of one entry.
+
+The cache popup and cache panel discover entries by scanning the folder.
+Extension storage holds no library index. A media file with its cache record is
+a recognized entry. A media file without a record appears as a local file with
+file actions and no watch association. A cache record without its media file
+produces no entry. Moving a media file and its record together preserves
+recognition.
+
+A cache job is identified by watch identity, archive page, and requested
+quality. Requests for an active job return that job. A completed entry for the
+same watch identity and archive page is presented as cached with its actual
+quality and requested ceiling.
+
+A job moves through queued, downloading, merging, and completed. Failed jobs
+stay in the queue with their localized error and a retry action. Canceled jobs
+leave the queue. The service runs one job at a time by default; the concurrency
+preference offers one or two. Failed jobs do not retry automatically. Retry
+continues from staged files when the failure allows it.
+
+The service returns typed error codes with optional raw detail. The extension
+localizes the code, shows the remedy for readiness failures, and keeps raw
+detail in an expandable area. The extension reads queue snapshots through the
+background relay while a cache surface is open or a job is active. Idle pages
+without a cache surface make no cache requests.
+
+The cache action follows watch later in the watch action order. It is
+extension-owned, appears for every playable watch route, and has no native
+trigger. It opens the nonmodal cache popup through the shared popup lifecycle.
+Its placement follows the Action bar preference, and More may hold it. Closing
+the popup leaves jobs running.
+
+The cache action shows current-video status. A job for the visible video shows
+progress on the action. Otherwise a completed entry for the visible route shows
+a cached mark. Progress takes precedence while a job is active. Accessible
+labels include the visible state, and status color is never the only state
+signal.
+
+The cache popup contains a service-status header, current-video controls, the
+job queue, and footer actions to open the cache panel and the cache folder.
+Current-video controls include quality, scope, subtitle and cover companions,
+and the primary cache action. Scope choices are Current part, All parts, and
+Collection. Current part is the default. All parts applies to multipart
+archives; Collection applies on watch routes with collection membership. A
+multi-item scope displays its video count before activation, and a scope that
+adds more than 20 jobs requires confirmation.
+
+When the visible route has a completed entry, the popup shows its actual
+quality and offers Open, Reveal, and Re-cache. Open plays the media file in the
+system default player through the service. Reveal shows the file in the
+platform file manager. Re-cache requires explicit activation and keeps the
+existing entry available until replacement completes.
+
+Queue rows show the video title, scope, requested quality, state, progress,
+speed, and remaining time when available. Active jobs expose Cancel; failed
+jobs expose Retry; completed rows expose Open and Reveal. Recent completed jobs
+remain visible until newer jobs replace them in the list.
+
+The cache panel is an absolute overlay within the layout root, following the
+browse panel's surface, scroll, and keyboard model. It opens from the cache
+popup. It does not join video-list source kinds or source routing. Entries are
+ordered newest first and show title, archive page when present, actual quality,
+file size, duration, completion time, and available companion markers. Search
+matches titles and watch identities. Row actions are Open, Reveal, Copy path,
+Re-cache, and Delete. Delete requires confirmation. Opening or revealing a file
+never navigates the watch page or changes the selected list source.
+
+The Cache tab appears in Fully fledged and Advanced Settings between Action bar
+and Operation history. Concise hides it. The tab contains service connection
+status, a connection test, the service version, and the pairing field. Pairing
+accepts the token displayed by the service during setup and stores it in
+extension-local storage without synchronization. Re-pairing replaces the stored
+token.
+
+The tab selects the login source used by the service: a browser profile or a
+cookies file. It reports yt-dlp and ffmpeg availability and versions, with
+install instructions when a tool is missing. It controls default quality,
+container, subtitle and cover companions, and concurrency. It displays the
+cache folder path with Reveal and Clear temporary files actions. Cache
+preferences persist with other extension preferences.
+
+Readiness has the states Disconnected, Unauthorized, Missing downloader,
+Missing ffmpeg, Cache folder unavailable, and Ready. Readiness is checked when
+the Cache tab or popup opens and on manual retest. Cache controls show one
+message with its remedy in every non-ready state. Caching never blocks the
+transformed layout, playback, or other extension actions.
+
+The Cache Service binds only to loopback and accepts authenticated extension
+clients. Cache requests carry watch identities and cache preferences. The
+service rejects arbitrary URLs, downloader arguments from request fields, and
+filesystem paths outside the cache folder. Open, Reveal, Copy path, and Delete
+operate only on paths resolved from cache entries. Logs omit tokens, cookies,
+and request headers. Caching does not modify Bilibili account lists.
+
+Local Cache labels, state summaries, and error messages are extension message
+keys in the current UI language. Video titles and uploader names keep
+Bilibili's language and wording.
 
 ## Runtime Measurements
 
@@ -863,8 +1030,8 @@ the viewport edge.
 ## Watch Action Control
 
 A watch action control is an extension-owned dock control for the current watch
-video. The action kinds are like, coin, favorite, share, and watch later. The
-action kind is a closed set with that stable order within each placement.
+video. The action kinds are like, coin, favorite, share, watch later, and cache.
+The action kind is a closed set with that stable order within each placement.
 
 Bibilili discovers native watch action triggers from the page toolbar. It reads
 toolbar roots once per pass and evaluates selectors in priority order until a
@@ -917,9 +1084,14 @@ count next to the icon when that count is known. It remains available when the
 archive is already present in the account-backed watch-later source, so
 activation can move that archive to the top of the watch-later list.
 
+The cache action is extension-owned. It appears for every playable watch route,
+opens the cache popup, and has no native trigger. Its presentation and status
+rules belong to Local Cache.
+
 Watch action buttons are keyed by action kind. Reconciliation updates them in
 place, replaces cloned visuals from current native markup, and removes buttons
-for absent native triggers or unavailable account mutations.
+for absent native triggers or unavailable account mutations. The cache action
+remains present for every playable watch route.
 
 Video switches cover each watch action button with the comment pane's thin
 loading bar and dim its icon and count. Button dimensions stay fixed. Covered
