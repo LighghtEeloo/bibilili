@@ -623,11 +623,11 @@ visible. The cover shows the current title and uploader as native metadata
 becomes available, with a localized loading title as fallback. It reads
 existing page data without requesting video metadata or images.
 
-The startup cover, comment overlay, and counted action overlays use one loading
-view component. It renders optional text content with the same thin animated
-bar. Indicator markup, fade timing, and reduced-motion rules are shared.
-Comment and button covers also share overlay visibility and video transition
-state. Each surface defines its placement and text.
+The startup cover, comment overlay, counted action overlays, operation history,
+and browse panel use one loading view component. It renders optional text
+content with the same thin animated bar. Indicator markup, fade timing, and
+reduced-motion rules are shared. Comment and button covers also share overlay
+visibility and video transition state. Each surface defines its placement and text.
 
 Card navigation carries the current comment width and dock height in its
 tab-scoped origin record. If the destination requires a new document, the
@@ -1516,8 +1516,10 @@ Appending items extends the content without moving the current scroll position.
 
 The panel requests its next continuation when the rendered content approaches
 its end, or when the content is shorter than the viewport and more items remain.
-A 56px full-width tail row marks a request in flight. A failed continuation
-keeps the rendered items and replaces the tail with a localized retry row. Retry is
+A 56px full-width tail row marks a request in flight with the shared loading
+view and a localized Loading label. Before the first page arrives, the tail
+takes the empty state's height and position. A failed continuation keeps the
+rendered items and replaces the tail with a localized retry row. Retry is
 explicit and resumes from the retained cursor. An automatic continuation that
 adds no cards stops automatic loading for that source and exposes the explicit
 continuation control instead; an explicit continuation that adds cards restores
@@ -1553,8 +1555,9 @@ repeated cursor ends the scan.
 
 The panel reports the scan as provisional. The result count updates as pages
 arrive, and the no-matches state appears only when the scan reaches the end. A
-progress row below the search field shows a busy indicator and the number of
-scanned items. Matches keep source order and are not ranked by relevance.
+progress row below the search field shows the shared loading bar and the
+number of scanned items. Matches keep source order and are not ranked by
+relevance.
 
 Changing the query, closing the panel, changing the source, or starting
 navigation stops the scan after its in-flight page. The in-flight page is
