@@ -13,6 +13,12 @@
   const SITE_SEARCH_URL = "https://api.bilibili.com/x/web-interface/wbi/search/type";
   const SITE_SEARCH_PAGE_URL = "https://search.bilibili.com/video";
   const SITE_SEARCH_MAX_PAGES = 50;
+  const SITE_HOME_FEED_URL = "https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd";
+  const SITE_HOME_PAGE_URL = "https://www.bilibili.com/";
+  const SITE_HOME_PAGE_SIZE = 20;
+  const SITE_HOME_MAX_PAGES = 50;
+  const SITE_HOME_FEED_VERSION = "V8";
+  const SITE_HOME_WEB_LOCATION = 1430650;
   const WBI_KEY_PATTERN = /^[0-9A-Za-z]{32}$/u;
   const WBI_STRIPPED_CHARACTERS = /[!'()*]/gu;
   const WBI_MIXIN_ORDER = Object.freeze([
@@ -212,6 +218,35 @@
     }
 
     /**
+     * Builds one signed homepage recommendation feed request URL.
+     *
+     * Note: Bilibili's web homepage uses `fresh_type=3` for the initial batch
+     * and `fresh_type=4` for subsequent scroll batches.
+     *
+     * @param {number} page One-based feed batch index.
+     * @param {WbiKeys} keys
+     * @param {number} [nowMs]
+     * @returns {string}
+     */
+    static homeRequestUrl(page, keys, nowMs = Date.now()) {
+      return SITE_HOME_FEED_URL + "?" + WbiSigner.signedQuery({
+        feed_version: SITE_HOME_FEED_VERSION,
+        fresh_idx: page,
+        fresh_idx_1h: page,
+        fresh_type: page === 1 ? 3 : 4,
+        ps: SITE_HOME_PAGE_SIZE,
+        web_location: SITE_HOME_WEB_LOCATION
+      }, keys, nowMs);
+    }
+
+    /**
+     * @returns {string} Bilibili's homepage URL.
+     */
+    static homePageUrl() {
+      return SITE_HOME_PAGE_URL;
+    }
+
+    /**
      * Classifies one response.
      *
      * Note: Bilibili's risk control can answer with code 0 and a verification
@@ -226,7 +261,11 @@
       if (code === -412 || code === -352) return SiteSearchOutcome.BLOCKED;
       if (code === -403) return SiteSearchOutcome.REJECTED;
       if (code !== 0) return SiteSearchOutcome.FAILED;
-      if (payload.data?.v_voucher && !Array.isArray(payload.data?.result)) {
+      if (
+        payload.data?.v_voucher &&
+        !Array.isArray(payload.data?.result) &&
+        !Array.isArray(payload.data?.item)
+      ) {
         return SiteSearchOutcome.BLOCKED;
       }
       return SiteSearchOutcome.RESULTS;
@@ -242,6 +281,18 @@
     }
 
     /**
+     * Returns whether another homepage recommendation batch may be requested.
+     *
+     * @param {object} payload
+     * @param {number} page Completed one-based batch index.
+     * @returns {boolean}
+     */
+    static homeHasMore(payload, page) {
+      const entries = payload?.data?.item;
+      return Array.isArray(entries) && entries.length > 0 && page < SITE_HOME_MAX_PAGES;
+    }
+
+    /**
      * @param {object} payload
      * @param {string} language
      * @returns {object[]} Video items in Bilibili's relevance order.
@@ -252,6 +303,48 @@
       return entries
         .map((entry) => SiteSearchAdapter.itemFromEntry(entry, language))
         .filter(Boolean);
+    }
+
+    /**
+     * @param {object} payload
+     * @param {string} language
+     * @returns {object[]} Video items in Bilibili's homepage recommendation order.
+     */
+    static homeItemsFromPayload(payload, language) {
+      const entries = payload?.data?.item;
+      if (!Array.isArray(entries)) return [];
+      return entries
+        .map((entry) => SiteSearchAdapter.homeItemFromEntry(entry, language))
+        .filter(Boolean);
+    }
+
+    /**
+     * @param {object} entry One homepage recommendation feed entry.
+     * @param {string} language
+     * @returns {object | null}
+     */
+    static homeItemFromEntry(entry, language) {
+      if (!entry || typeof entry !== "object") return null;
+      if (entry.goto && entry.goto !== "av") return null;
+      // Note: Bilibili mixes promoted/ad cards carrying business_info into feed/rcmd.
+      if (entry.business_info || entry.is_ads) return null;
+      const bvid = BilibiliRoute.cleanBvid(typeof entry.bvid === "string" ? entry.bvid : "");
+      const title = SiteSearchAdapter.plainText(entry.title);
+      if (!bvid || !title) return null;
+
+      const durationSeconds = SiteSearchAdapter.durationSeconds(entry.duration);
+      const item = {
+        targetUrl: BilibiliRoute.videoUrl({ bvid }),
+        title,
+        thumbnailUrl: SiteSearchAdapter.thumbnailUrl(entry.pic),
+        sourceKind: SITE_SEARCH_KIND,
+        duration: SiteSearchAdapter.formatDuration(durationSeconds),
+        author: SiteSearchAdapter.plainText(entry.owner?.name) || null,
+        viewCount: SiteSearchAdapter.viewCount(entry.stat?.view, language),
+        progress: null
+      };
+      if (durationSeconds !== null) item.durationSeconds = durationSeconds;
+      return item;
     }
 
     /**

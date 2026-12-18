@@ -126,3 +126,70 @@ test("durations accept minute and hour forms", () => {
   assert.equal(SiteSearchAdapter.durationSeconds("0:00"), null);
   assert.equal(SiteSearchAdapter.durationSeconds("abc"), null);
 });
+
+test("homepage recommendation urls sign feed parameters and refresh type by batch", () => {
+  const first = new URL(SiteSearchAdapter.homeRequestUrl(1, DOC_KEYS, 1000));
+  assert.equal(
+    first.origin + first.pathname,
+    "https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd"
+  );
+  assert.equal(first.searchParams.get("fresh_type"), "3");
+  assert.equal(first.searchParams.get("fresh_idx"), "1");
+  assert.equal(first.searchParams.get("fresh_idx_1h"), "1");
+  assert.equal(first.searchParams.get("ps"), "20");
+  assert.equal(first.searchParams.get("feed_version"), "V8");
+  assert.equal(first.searchParams.get("web_location"), "1430650");
+  assert.equal(first.searchParams.get("wts"), "1");
+  assert.match(first.searchParams.get("w_rid"), /^[0-9a-f]{32}$/u);
+
+  const second = new URL(SiteSearchAdapter.homeRequestUrl(2, DOC_KEYS, 2000));
+  assert.equal(second.searchParams.get("fresh_type"), "4");
+  assert.equal(second.searchParams.get("fresh_idx"), "2");
+  assert.equal(second.searchParams.get("fresh_idx_1h"), "2");
+  assert.equal(SiteSearchAdapter.homePageUrl(), "https://www.bilibili.com/");
+});
+
+test("homepage feed outcomes, continuation, and video adaptation filter non-videos and ads", () => {
+  assert.equal(
+    SiteSearchAdapter.outcome({ code: 0, data: { v_voucher: "voucher", item: [] } }),
+    SiteSearchOutcome.RESULTS
+  );
+  assert.equal(SiteSearchAdapter.homeHasMore({ data: { item: [{}] } }, 1), true);
+  assert.equal(SiteSearchAdapter.homeHasMore({ data: { item: [{}] } }, 50), false);
+  assert.equal(SiteSearchAdapter.homeHasMore({ data: { item: [] } }, 1), false);
+
+  const items = SiteSearchAdapter.homeItemsFromPayload({
+    code: 0,
+    data: {
+      item: [
+        {
+          goto: "av",
+          bvid: "BV1home411c7mD",
+          title: "Home &amp; feed video",
+          pic: "http://i0.hdslb.com/bfs/archive/home.jpg",
+          owner: { name: "Creator" },
+          stat: { view: 98765 },
+          duration: 352,
+          business_info: null
+        },
+        { goto: "live", bvid: "BV1live411c7mD", title: "Live room" },
+        { goto: "av", bvid: "BV1ad411c7mD", title: "Sponsored", business_info: { ad: true } },
+        { goto: "av", bvid: "BV1ad2411c7mD", title: "Ad flag", is_ads: true },
+        { goto: "av", bvid: "", title: "Missing id" },
+        { goto: "av", bvid: "BV1empty411c7mD", title: "   " }
+      ]
+    }
+  }, "en");
+
+  assert.equal(items.length, 1);
+  const [item] = items;
+  assert.equal(item.targetUrl, "https://www.bilibili.com/video/BV1home411c7mD");
+  assert.equal(item.title, "Home & feed video");
+  assert.equal(item.thumbnailUrl, "https://i0.hdslb.com/bfs/archive/home.jpg");
+  assert.equal(item.sourceKind, SITE_SEARCH_KIND);
+  assert.equal(item.author, "Creator");
+  assert.equal(item.durationSeconds, 352);
+  assert.equal(item.duration, "5:52");
+  assert.equal(item.viewCount, UiStrings.viewCount("98.8K", "en"));
+  assert.equal(item.timestamp, undefined);
+});
