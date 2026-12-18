@@ -10,10 +10,10 @@ Bibilili reads content from supported Bilibili pages, including player, comment,
 
 Bibilili requests data from `https://api.bilibili.com/*` directly from the browser, using the user's existing Bilibili session when the user is signed in:
 
-- account information needed to identify the signed-in account and sign search requests;
+- account information needed to identify the signed-in account and sign search and homepage recommendation requests;
 - the user's favorite folders, watch-later list, and recent video history;
 - public video details used to complete video cards;
-- Bilibili video search results for a query the user submits in the browse panel.
+- Bilibili video search results and homepage recommendations requested in the browse panel.
 
 When the user asks for it, Bibilili changes the user's Bilibili account data through the same APIs: it saves a video to a favorite folder, adds a video to watch later, or removes a video from watch later. Undo and redo in operation history send the matching Bilibili request. Like, coin, and share controls in the dock activate Bilibili's own page controls.
 

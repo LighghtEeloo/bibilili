@@ -1517,9 +1517,11 @@ Appending items extends the content without moving the current scroll position.
 The panel requests its next continuation when the rendered content approaches
 its end, or when the content is shorter than the viewport and more items remain.
 A 56px full-width tail row marks a request in flight with the shared loading
-view and a localized Loading label. Before the first page arrives, the tail
-takes the empty state's height and position. A failed continuation keeps the
-rendered items and replaces the tail with a localized retry row. Retry is
+view and a localized Loading label. Standalone empty states and first-page tail
+states occupy the visible grid height, with a 240px floor for short viewports,
+so prompts, no-matches states, initial loading, and initial failures stay
+centered in the panel body and share one position. A failed continuation keeps
+the rendered items and replaces the tail with a localized retry row. Retry is
 explicit and resumes from the retained cursor. An automatic continuation that
 adds no cards stops automatic loading for that source and exposes the explicit
 continuation control instead; an explicit continuation that adds cards restores
@@ -1638,36 +1640,47 @@ suspends automatic continuation, and returns the grid to the top.
 
 Site search is the browse panel's second scope. Source scope searches the
 selected source. Site scope searches Bilibili's video catalog through its
-search API. Both scopes use the same panel, grid, and cards.
+search API and can also load Bilibili's homepage recommendations. Both scopes
+use the same panel, grid, and cards.
 
 A scope switch leads the search row. It is a two-option radio group labelled
 with the selected source and Bilibili. The search field's placeholder and
 accessible name follow the scope, and switching keeps the query text. Site
-scope retains its query, results, and scroll position for the layout session,
-independent of the selected source. The Search tool reopens the last scope; the
-find shortcut opens source scope.
+scope retains its query, active mode, results, and scroll position for the
+layout session, independent of the selected source. The Search tool reopens the
+last scope; the find shortcut opens source scope.
 
 Site scope searches when Enter is pressed; typing alone sends no request.
 Results keep Bilibili's relevance order and form one ungrouped section. Filters
 are hidden. The header shows the submitted query and the count of loaded
 results. Clearing the query clears the results.
 
+Before a search is entered in site scope, the centered prompt also offers a
+control to show Bilibili's homepage recommendations. Typing into the search
+field hides that control; clearing the field restores it. Activating it loads
+Bilibili's WBI-signed homepage feed in Bilibili's recommendation order as one
+ungrouped section and titles the panel with homepage recommendations.
+Submitting a search query replaces the feed with search results; Escape clears
+homepage recommendations back to the prompt.
+
 Further pages load through the grid's tail row until Bilibili's last page, at
-most 50. One site request is active at a time. A new search cancels the
+most 50 pages for search or 50 feed batches for homepage recommendations. One
+site request is active at a time. A new search or feed request cancels the
 previous request and discards its completion. Requests carry Bilibili's WBI
 signature, computed from keys in the account navigation response. The keys are
 cached for the layout session and refreshed once when a signature is rejected.
-Search does not require sign-in.
+Neither search nor homepage recommendations require sign-in.
 
-The site adapter converts each result into a video item. It derives the
-canonical watch URL from the BV id, reads the title as plain text without
-Bilibili's keyword highlight markup, and reads the cover, author, view count,
-and duration. Results without a BV id or title are skipped. Result cards follow
-recommendation card rules.
+The site adapter converts each search or feed entry into a video item. It
+derives the canonical watch URL from the BV id, reads the title as plain text
+without Bilibili's keyword highlight markup, and reads the cover, author, view
+count, and duration. Non-video entries, promoted feed entries, and entries
+without a BV id or title are skipped. Result cards follow recommendation card
+rules.
 
 A failed request keeps loaded results and shows the tail retry row. A
-risk-control response replaces retry with Open on Bilibili, which opens the
-query on Bilibili's search page in a new tab.
+risk-control response replaces retry with an open-on-Bilibili control, which
+opens the query on Bilibili's search page or Bilibili's homepage in a new tab.
 
 In source scope, the no-matches state also offers Search Bilibili. It switches
 to site scope and searches the current query.
