@@ -31,10 +31,10 @@ stylesheet, manifest, or asset changes:
 make validate
 ```
 
-This checks JavaScript syntax, parses `manifest.json`, and verifies that the
-locale catalogs, runs the Node tests, and verifies that the required logo
-assets are present. The Makefile also exposes `validate-js`, `validate-tests`,
-`validate-json`, and `validate-assets` when a narrower check is useful.
+This checks JavaScript syntax, runs the Node tests, parses `manifest.json` and
+the locale catalogs, and verifies that the required logo assets are present.
+The Makefile also exposes `validate-js`, `validate-tests`, `validate-json`, and
+`validate-assets` when a narrower check is useful.
 
 Print the manual browser checklist before release testing:
 
@@ -45,16 +45,25 @@ make manual-checklist
 Manual browser testing is required for behavior changes because the extension
 depends on live Bilibili page DOM.
 
+## Versioning
+
+Update the version in `manifest.json` with `make bump-major`, `make bump-minor`,
+or `make bump-patch`. Major bumps reset minor and patch to zero; minor bumps
+reset patch to zero. Each command requires a clean Git working tree and index,
+including no untracked files, then commits the version change as `repo: publish`.
+Run the selected bump command before packaging a release.
+
 ## Packaging
 
-Build the upload archive from the manifest version:
+Build the browser-specific upload archives from the manifest version:
 
 ```sh
 make package
 ```
 
-The browser-specific packages are written to
-`dist/bibilili-chrome-<version>.zip` and `dist/bibilili-firefox-<version>.zip`.
+The Chrome package is written to `dist/bibilili-chrome-<version>.zip` with
+Firefox-only manifest keys removed. The Firefox package is written to
+`dist/bibilili-firefox-<version>.zip` with Gecko signing metadata retained.
 Inspect or verify them with:
 
 ```sh

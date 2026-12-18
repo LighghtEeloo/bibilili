@@ -6,24 +6,46 @@
 </div>
 <br>
 
-Bibilili is a Manifest V3 browser extension for Bilibili watch pages. It transposes the watch layout so comments sit to the right of the player and video lists sit in a bounded dock below it.
+Bibilili is a Chrome and Firefox extension for Bilibili watch pages. It
+rearranges the page so comments sit to the right of the player and video lists
+sit in a dock below it.
 
-The extension keeps Bilibili in charge of playback, comments, links, and network-backed content while its content script owns the transformed viewport, source toggles, video cards, and layout bookkeeping.
+![Bibilili on a Bilibili watch page](assets/screenshot.png)
 
-## Packaging
+## Features
 
-Update the version in `manifest.json` with `make bump-major`, `make bump-minor`,
-or `make bump-patch`. Major bumps reset minor and patch to zero; minor bumps
-reset patch to zero. Each command requires a clean Git working tree and index,
-including no untracked files, then commits the version change as `repo: publish`.
-Run the selected bump command before packaging.
+- Comments scroll in their own pane beside the player, with the video
+  description and tags above them.
+- The bottom dock shows one video list at a time: parts, collection, and
+  recommendations from the page, plus favorites, watch later, and history when
+  signed in to Bilibili.
+- The browse panel opens the selected list as a full grid with search and
+  filters, and can also search Bilibili videos.
+- Like, coin, favorite, share, and watch-later actions for the current video
+  stay within reach in the dock.
+- The layout follows Bilibili's light and dark themes. Extension labels are
+  available in English, Simplified Chinese, and Traditional Chinese.
+- The logo button turns the layout off and restores the original page.
 
-Bibilili ships from one source tree with browser-specific release packages:
+Bibilili runs on `www.bilibili.com/video/*` and `www.bilibili.com/list/watchlater`.
+Playback, comments, and links remain Bilibili's own controls.
 
-```sh
-make package
-```
+## Install from source
 
-The Chrome package is written to `dist/bibilili-chrome-<version>.zip` with Firefox-only manifest keys removed. The Firefox package is written to `dist/bibilili-firefox-<version>.zip` with Gecko signing metadata retained.
+1. Clone this repository.
+2. Chrome: open `chrome://extensions`, enable Developer mode, choose
+   **Load unpacked**, and select the repository directory.
+3. Firefox: open `about:debugging#/runtime/this-firefox`, choose
+   **Load Temporary Add-on**, and select `manifest.json`. Grant the extension
+   site access for `bilibili.com` if Firefox asks.
+4. Open or refresh a Bilibili video page.
 
-See [Store releases](CONTRIBUTING.md#store-releases) for the GitHub Actions workflow and credential setup.
+## Privacy
+
+Bibilili sends requests only to Bilibili and keeps its data in the browser. See
+[PRIVACY.md](PRIVACY.md).
+
+## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks, packaging, and store
+releases, and [DESIGN.md](DESIGN.md) for the product and architecture design.
