@@ -1,32 +1,58 @@
 # Bibilili Privacy Policy
 
-Effective date: April 26, 2026
+Effective date: December 17, 2026
 
 Bibilili is a browser extension for Bilibili watch pages. It rearranges the Bilibili player, comments, and video lists into a transformed viewing layout.
 
 ## Data handled
 
-Bibilili reads content from supported Bilibili pages, including player, comment, title, and video-list elements needed to render the transformed layout.
+Bibilili reads content from supported Bilibili pages, including player, comment, title, description, tag, uploader, and video-list elements needed to render the transformed layout.
 
-When the user is signed in to Bilibili, Bibilili may request the user's Bilibili watch-later and history video lists from `https://api.bilibili.com/*`. These requests are made directly from the browser to Bilibili using the user's existing Bilibili session.
+Bibilili requests data from `https://api.bilibili.com/*` directly from the browser, using the user's existing Bilibili session when the user is signed in:
 
-Bibilili stores a local enabled or disabled preference in the browser so the layout state can persist across page reloads.
+- account information needed to identify the signed-in account and sign search requests;
+- the user's favorite folders, watch-later list, and recent video history;
+- public video details used to complete video cards;
+- Bilibili video search results for a query the user submits in the browse panel.
+
+When the user asks for it, Bibilili changes the user's Bilibili account data through the same APIs: it saves a video to a favorite folder, adds a video to watch later, or removes a video from watch later. Undo and redo in operation history send the matching Bilibili request. Like, coin, and share controls in the dock activate Bilibili's own page controls.
+
+Bibilili reads Bilibili's CSRF cookie to authorize these account changes and reads Bilibili's language markers to choose the interface language. It sets Bilibili's `theme_style` cookie to match the browser's light or dark color scheme.
+
+## Data stored in the browser
+
+Bibilili stores data in the browser's site storage for `www.bilibili.com`.
+
+Local storage keeps:
+
+- whether the transformed layout is on or off;
+- Settings preferences and the last open Settings tab;
+- the comment pane width;
+- the last selected favorite folder for each Bilibili account, keyed by the account's numeric ID.
+
+Session storage is scoped to one browser tab and keeps:
+
+- the selected video list and dock state, so they can be restored after the tab opens another video;
+- operation history, when enabled in Settings: video titles, watch URLs, operation kinds, completion times, and for account changes the Bilibili account ID, video ID, and favorite folder ID;
+- a performance trace, when enabled in Settings: timings, diagnostic event types, and the current video route. The trace contains no page text.
+
+Operation history and performance recording are off by default.
 
 ## How data is used
 
-Bibilili uses Bilibili page content and Bilibili API responses only to provide the extension's watch-page layout, source buttons, and bottom video dock.
+Bibilili uses Bilibili page content, Bilibili API responses, and stored data only to provide the extension's watch-page layout, video lists, browse panel, account actions, and Settings.
 
 ## Data sharing
 
 Bibilili does not send user data to the developer, analytics services, advertising services, or any non-Bilibili server.
 
-Bibilili communicates with Bilibili APIs only to fetch Bilibili account video-list data used by the extension.
+Bibilili communicates with Bilibili APIs only for the requests described above.
 
 ## Data retention
 
 Bibilili does not retain user data on developer-controlled servers.
 
-The local enabled or disabled preference remains in the browser until the user changes it, clears site or extension data, or uninstalls the extension.
+Local storage remains until the user changes it or clears site data for `www.bilibili.com`. Session storage is removed when the tab closes. Operation history also clears from Settings, and the performance trace expires after 30 minutes. Uninstalling the extension does not clear Bilibili site storage.
 
 ## Remote code
 
