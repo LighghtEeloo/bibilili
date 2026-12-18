@@ -867,5 +867,25 @@
   "browseSiteBlocked": {
     "message": "嗶哩嗶哩需要驗證，前往嗶哩嗶哩搜尋",
     "description": "Site search tail control after risk control; opens Bilibili's search page in a new tab."
+  },
+  "browseSiteHomeLabel": {
+    "message": "首頁推薦",
+    "description": "Browse panel label for Bilibili's homepage recommendation feed."
+  },
+  "browseSiteHomeAction": {
+    "message": "顯示首頁推薦",
+    "description": "Empty-state control in site scope that loads Bilibili's homepage recommendation feed."
+  },
+  "browseSiteHomeEmpty": {
+    "message": "暫無推薦影片",
+    "description": "Site scope empty state when the homepage feed returns no playable videos."
+  },
+  "browseSiteHomeEmptyHint": {
+    "message": "請重試，或按 Esc 返回。",
+    "description": "Hint when the homepage feed returns no playable videos."
+  },
+  "browseSiteHomeBlocked": {
+    "message": "嗶哩嗶哩需要驗證，前往嗶哩嗶哩首頁",
+    "description": "Site scope tail control after homepage feed risk control; opens Bilibili's homepage in a new tab."
   }
 }

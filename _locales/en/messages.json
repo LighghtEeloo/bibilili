@@ -867,5 +867,25 @@
   "browseSiteBlocked": {
     "message": "Bilibili requires verification. Open on Bilibili",
     "description": "Site search tail control after risk control; opens Bilibili's search page in a new tab."
+  },
+  "browseSiteHomeLabel": {
+    "message": "Home recommendations",
+    "description": "Browse panel label for Bilibili's homepage recommendation feed."
+  },
+  "browseSiteHomeAction": {
+    "message": "Show home recommendations",
+    "description": "Empty-state control in site scope that loads Bilibili's homepage recommendation feed."
+  },
+  "browseSiteHomeEmpty": {
+    "message": "No recommendations available",
+    "description": "Site scope empty state when the homepage feed returns no playable videos."
+  },
+  "browseSiteHomeEmptyHint": {
+    "message": "Try again, or press Esc to go back.",
+    "description": "Hint when the homepage feed returns no playable videos."
+  },
+  "browseSiteHomeBlocked": {
+    "message": "Bilibili requires verification. Open Bilibili homepage",
+    "description": "Site scope tail control after homepage feed risk control; opens Bilibili's homepage in a new tab."
   }
 }

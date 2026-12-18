@@ -3,7 +3,7 @@ const test = require("node:test");
 const { loadContentRuntime } = require("./helpers/content-runtime.js");
 const { RailElement } = require("./helpers/rail-dom.js");
 
-const { BrowsePanel, BrowseScope } = loadContentRuntime();
+const { BrowsePanel, BrowseScope, SiteMode } = loadContentRuntime();
 const { UiMessage, UiStrings } = global.__bibililiI18n;
 const { SITE_SEARCH_KIND, SiteSearchAdapter } = global.__bibililiSearch;
 
@@ -33,6 +33,23 @@ function resultsPage(indexes, numPages = 1) {
   return { code: 0, data: { numPages, result: indexes.map((index) => resultEntry(index)) } };
 }
 
+function homeEntry(index, title = "Home " + index) {
+  return {
+    goto: "av",
+    bvid: "BV1home" + index,
+    title,
+    owner: { name: "Creator " + index },
+    pic: "//i0.hdslb.com/bfs/archive/home-" + index + ".jpg",
+    stat: { view: 500 + index },
+    duration: 120 + index,
+    business_info: null
+  };
+}
+
+function homePage(indexes) {
+  return { code: 0, data: { item: indexes.map((index) => homeEntry(index)) } };
+}
+
 function siteRequests(respond) {
   const calls = { search: [], nav: 0, opened: [] };
   return {
@@ -44,7 +61,8 @@ function siteRequests(respond) {
     search: async (url) => {
       const parsed = new URL(url);
       calls.search.push(parsed);
-      return respond(Number(parsed.searchParams.get("page")), calls.search.length, parsed);
+      const page = Number(parsed.searchParams.get("page") ?? parsed.searchParams.get("fresh_idx"));
+      return respond(page, calls.search.length, parsed);
     },
     openPage: (url) => calls.opened.push(url)
   };
@@ -144,6 +162,10 @@ function emptyTitle(panel) {
   return panel.grid.root.querySelector(".bibilili-browse-empty-title")?.textContent ?? null;
 }
 
+function homeButton(panel) {
+  return panel.grid.root.querySelector(".bibilili-browse-empty-home");
+}
+
 function tail(panel) {
   return panel.grid.root.querySelector(".bibilili-browse-tail");
 }
@@ -218,7 +240,8 @@ test("a first site page in transit shows the shared loading view in the empty sl
     loading.querySelector(".bibilili-browse-tail-label").textContent,
     UiStrings.message(UiMessage.SOURCE_MORE_LOADING_LABEL, "en")
   );
-  assert.equal(loading.parentElement.style.height, "240px");
+  assert.equal(loading.parentElement.style.height, "400px");
+  assert.equal(loading.parentElement.dataset.solo, "true");
 
   release();
   await waitFor(() => panel.site.items.length === 1);
@@ -401,4 +424,123 @@ test("site results survive a page session and reopen in the last scope", async (
   assert.equal(panel.searchInput.value, "");
   assert.equal(panel.title.textContent, "History");
   assert.equal(panel.site.items.length, 2);
+});
+
+test("idle site prompt offers homepage recommendations when empty and hides while typing", async () => {
+  const { panel, host, calls } = siteFixture((page, _count, url) => {
+    if (url.pathname.endsWith("/feed/rcmd")) {
+      return page === 1 ? homePage([1, 2]) : page === 2 ? homePage([2, 3]) : homePage([]);
+    }
+    return resultsPage([9]);
+  });
+  openSource(panel);
+  scopeButton(panel, BrowseScope.SITE).dispatch("click");
+
+  assert.equal(panel.count.hidden, true);
+  const emptyRow = panel.grid.root.querySelector(".bibilili-browse-empty-row");
+  assert.equal(emptyRow.style.height, "400px");
+  const button = homeButton(panel);
+  assert.equal(button.hidden, false);
+  assert.equal(button.textContent, UiStrings.message(UiMessage.BROWSE_SITE_HOME_ACTION, "en"));
+
+  type(panel, "cat");
+  assert.equal(homeButton(panel).hidden, true);
+  type(panel, "   ");
+  assert.equal(homeButton(panel).hidden, false);
+
+  homeButton(panel).dispatch("click");
+  assert.equal(panel.document.activeElement, panel.searchInput);
+  await waitFor(() => calls.search.length === 3 && panel.site.controller === null);
+
+  assert.equal(panel.site.mode, SiteMode.HOME);
+  assert.equal(calls.search[0].pathname, "/x/web-interface/wbi/index/top/feed/rcmd");
+  assert.equal(calls.search[0].searchParams.get("fresh_type"), "3");
+  assert.equal(calls.search[1].searchParams.get("fresh_type"), "4");
+  assert.equal(calls.search[1].searchParams.get("fresh_idx"), "2");
+  assert.deepEqual(panel.site.items.map((item) => item.title), ["Home 1", "Home 2", "Home 3"]);
+  assert.equal(panel.count.hidden, false);
+  assert.equal(
+    panel.title.textContent,
+    UiStrings.message(UiMessage.BROWSE_SITE_TITLE, "en", [
+      UiStrings.message(UiMessage.BROWSE_SITE_HOME_LABEL, "en")
+    ])
+  );
+  assert.equal(panel.count.textContent, UiStrings.message(UiMessage.BROWSE_ITEM_COUNT_LABEL, "en", ["3"]));
+  const homeCards = host.created.filter((card) => card.dataset.bibililiCardSourceKind === SITE_SEARCH_KIND);
+  assert.equal(homeCards.length, 3);
+
+  // Empty Enter keeps homepage recommendations; submitting a query switches to search.
+  panel.handleKeydown(keyEvent("Enter", panel.searchInput));
+  assert.equal(panel.site.mode, SiteMode.HOME);
+  assert.equal(panel.site.items.length, 3);
+
+  type(panel, "cats");
+  panel.handleKeydown(keyEvent("Enter", panel.searchInput));
+  await waitFor(() => panel.site.mode === SiteMode.SEARCH && panel.site.items.length === 1);
+  assert.equal(panel.site.items[0].title, "Video 9");
+});
+
+test("Escape clears homepage recommendations back to the prompt and keeps session across navigation", async () => {
+  const { panel } = siteFixture((page) => page === 1 ? homePage([1, 2]) : homePage([]));
+  openSource(panel);
+  scopeButton(panel, BrowseScope.SITE).dispatch("click");
+  homeButton(panel).dispatch("click");
+  await waitFor(() => panel.site.items.length === 2 && panel.site.controller === null);
+
+  panel.close(false);
+  panel.resetSession();
+  openSource(panel);
+  assert.equal(panel.scope, BrowseScope.SITE);
+  assert.equal(panel.site.mode, SiteMode.HOME);
+  assert.equal(panel.filteredCount, 2);
+
+  panel.handleKeydown(keyEvent("Escape", panel.searchInput));
+  assert.equal(panel.isOpen, true);
+  assert.equal(panel.site.mode, SiteMode.IDLE);
+  assert.equal(emptyTitle(panel), UiStrings.message(UiMessage.BROWSE_SITE_PROMPT, "en"));
+  assert.equal(homeButton(panel).hidden, false);
+
+  panel.handleKeydown(keyEvent("Escape", panel.searchInput));
+  assert.equal(panel.isOpen, false);
+});
+
+test("homepage feed handles risk control, retryable failure, and empty batches", async () => {
+  let step = 0;
+  const { panel, calls } = siteFixture(() => {
+    step += 1;
+    if (step === 1) return { code: -412 };
+    if (step === 2) return { code: -500 };
+    if (step === 3) return homePage([]);
+    return homePage([1]);
+  });
+  openSource(panel);
+  scopeButton(panel, BrowseScope.SITE).dispatch("click");
+
+  homeButton(panel).dispatch("click");
+  await waitFor(() => panel.site.blocked);
+  const blocked = tail(panel);
+  assert.equal(blocked.dataset.state, "blocked");
+  assert.equal(blocked.parentElement.dataset.solo, "true");
+  assert.equal(blocked.parentElement.style.height, "400px");
+  assert.equal(blocked.textContent, UiStrings.message(UiMessage.BROWSE_SITE_HOME_BLOCKED, "en"));
+  blocked.dispatch("click");
+  assert.deepEqual(calls.opened, [SiteSearchAdapter.homePageUrl()]);
+
+  panel.handleKeydown(keyEvent("Escape", panel.searchInput));
+  homeButton(panel).dispatch("click");
+  await waitFor(() => panel.site.status === "error");
+  const retry = tail(panel);
+  assert.equal(retry.dataset.state, "error");
+  assert.equal(retry.parentElement.dataset.solo, "true");
+  assert.equal(retry.parentElement.style.height, "400px");
+
+  retry.dispatch("click");
+  await waitFor(() => panel.site.page === 1 && panel.site.controller === null);
+  assert.equal(emptyTitle(panel), UiStrings.message(UiMessage.BROWSE_SITE_HOME_EMPTY, "en"));
+  assert.equal(homeButton(panel).hidden, false);
+  assert.equal(homeButton(panel).textContent, UiStrings.message(UiMessage.SOURCE_MORE_RETRY_LABEL, "en"));
+
+  homeButton(panel).dispatch("click");
+  await waitFor(() => panel.site.items.length === 1);
+  assert.equal(panel.site.items[0].title, "Home 1");
 });

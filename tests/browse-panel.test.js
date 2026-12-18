@@ -1219,3 +1219,27 @@ test("browse filter bar hides facets without data", () => {
   assert.equal(bar.authorMenu.isOpen, false);
   assert.equal(panel.focusableControls().includes(bar.authorMenu.trigger), false);
 });
+
+test("browse empty row fills the grid viewport height and updates on vertical resize", () => {
+  const { document, panel } = browseFixture();
+  const host = cardHost(document);
+  panel.cardHost = host;
+  panel.grid.cardHost = host;
+  let height = 560;
+  panel.grid.measure = () => ({ width: 610, height, cardWidth: 190, cardHeight: 126, gap: 10 });
+
+  panel.open({ title: "History", count: 2, language: "en", source: browseSource(2) });
+  panel.searchInput.value = "nomatch";
+  panel.searchInput.dispatch("input");
+
+  const emptyRow = panel.grid.root.querySelector(".bibilili-browse-empty-row");
+  assert.equal(emptyRow.style.height, "560px");
+
+  height = 180;
+  panel.grid.render();
+  assert.equal(emptyRow.style.height, "240px");
+
+  height = 680;
+  panel.grid.render();
+  assert.equal(emptyRow.style.height, "680px");
+});

@@ -896,12 +896,22 @@
   const BROWSE_SCOPE_ARROW_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
   /**
+   * Closed modes of the browse panel's site scope.
+   */
+  const SiteMode = Object.freeze({
+    IDLE: "idle",
+    SEARCH: "search",
+    HOME: "home"
+  });
+
+  /**
    * Closed browse grid empty states.
    */
   const BrowseEmptyState = Object.freeze({
     NO_MATCHES: "no_matches",
     SITE_PROMPT: "site_prompt",
-    SITE_NO_RESULTS: "site_no_results"
+    SITE_NO_RESULTS: "site_no_results",
+    SITE_HOME_EMPTY: "site_home_empty"
   });
 
   /**
@@ -7493,7 +7503,8 @@
      * @param {(() => void) | null} [options.onFocusLoss]
      * @param {(() => void) | null} [options.onClearCriteria] Clears the query and facets from the empty state.
      * @param {(() => void) | null} [options.onSearchSite] Searches Bilibili for the source query.
-     * @param {((source: VideoListSource) => void) | null} [options.onOpenSite] Opens a blocked site search on Bilibili.
+     * @param {(() => void) | null} [options.onShowHome] Loads Bilibili homepage recommendations.
+     * @param {((source: VideoListSource) => void) | null} [options.onOpenSite] Opens a blocked site search or home page on Bilibili.
      */
     constructor(document, options = {}) {
       this.document = document;
@@ -7503,6 +7514,7 @@
       this.onFocusLoss = options.onFocusLoss ?? null;
       this.onClearCriteria = options.onClearCriteria ?? null;
       this.onSearchSite = options.onSearchSite ?? null;
+      this.onShowHome = options.onShowHome ?? null;
       this.onOpenSite = options.onOpenSite ?? null;
 
       this.root = document.createElement("div");
@@ -7570,6 +7582,7 @@
      * @param {boolean} data.filtered Query or facets narrow the source.
      * @param {string} [data.emptyState] Closed BrowseEmptyState value.
      * @param {string} [data.siteQuery] Source query offered to site search from the empty state.
+     * @param {boolean} [data.showHome] Whether to offer the homepage recommendations control.
      * @param {{phase: "scanning" | "error", scanned: number} | null} [data.scan]
      * @param {boolean} [data.resetScroll]
      * @param {boolean} [data.queryChanged]
@@ -7819,6 +7832,17 @@
       this.columns = metrics.columns;
     }
 
+    /**
+     * Height for a standalone empty or first-page status row. Fills the visible
+     * grid so the message stays centered in the panel body, with a floor for
+     * short viewports.
+     *
+     * @returns {number}
+     */
+    emptySlotHeight() {
+      return Math.max(BROWSE_EMPTY_ROW_HEIGHT, this.metrics?.height ?? 0);
+    }
+
     /** @returns {BrowseRowLayout} */
     createLayout() {
       const scan = Boolean(this.data?.scan);
@@ -7827,7 +7851,7 @@
         columns: this.columns,
         cardHeight: this.metrics.cardHeight,
         headerHeight: BROWSE_HEADER_ROW_HEIGHT,
-        emptyHeight: BROWSE_EMPTY_ROW_HEIGHT,
+        emptyHeight: this.emptySlotHeight(),
         gap: this.metrics.gap,
         tailHeight: this.tailHeight(),
         showEmpty: !scan && !this.tailState()
@@ -7835,7 +7859,7 @@
     }
 
     /**
-     * Height reserved for continuation state. A first page in transit takes
+     * Height reserved for continuation state. A first page with no cards takes
      * the empty state's slot so loading and its outcome share one position.
      *
      * @returns {number}
@@ -7843,8 +7867,7 @@
     tailHeight() {
       const state = this.tailState();
       if (!state) return 0;
-      const first = state === "loading" && !this.data.sections?.length;
-      return first ? BROWSE_EMPTY_ROW_HEIGHT : BROWSE_TAIL_ROW_HEIGHT;
+      return !this.data.sections?.length ? this.emptySlotHeight() : BROWSE_TAIL_ROW_HEIGHT;
     }
 
     /** @returns {"loading" | "error" | "more" | "blocked" | null} */
@@ -7872,18 +7895,21 @@
       const pendingFocus = this.pendingFocus;
 
       const measured = this.readMetrics();
-      if (
+      const gridResized =
         measured.columns !== this.columns ||
         measured.cardWidth !== this.metrics.cardWidth ||
         measured.cardHeight !== this.metrics.cardHeight ||
-        measured.gap !== this.metrics.gap
-      ) {
+        measured.gap !== this.metrics.gap;
+      const heightChanged = measured.height !== this.metrics.height;
+      if (gridResized || (heightChanged && this.entries.length === 0)) {
         const anchor = this.captureAnchor();
         this.applyMetrics(measured);
         this.layout = this.createLayout();
         this.rows = this.layout.rows;
-        if (anchor) this.restoreAnchor(anchor, true);
+        if (anchor) this.restoreAnchor(anchor, gridResized);
         else this.clampScroll();
+      } else if (heightChanged) {
+        this.applyMetrics(measured);
       }
 
       this.canvas.style.height = this.layout.totalHeight + "px";
@@ -8003,6 +8029,8 @@
           title.className = "bibilili-browse-empty-title";
           const hint = this.document.createElement("p");
           hint.className = "bibilili-browse-empty-hint";
+          const actions = this.document.createElement("div");
+          actions.className = "bibilili-browse-empty-actions";
           const clear = UiControl.button(
             this.document,
             "bibilili-browse-empty-clear",
@@ -8013,31 +8041,37 @@
             "bibilili-browse-empty-site",
             () => this.onSearchSite?.()
           );
-          empty.append(icon, title, hint, clear, site);
+          const home = UiControl.button(
+            this.document,
+            "bibilili-browse-empty-home",
+            () => this.onShowHome?.()
+          );
+          actions.append(clear, site, home);
+          empty.append(icon, title, hint, actions);
           node.append(empty);
         }
         const language = this.data.language;
         const state = this.data.emptyState ?? BrowseEmptyState.NO_MATCHES;
         const noMatches = state === BrowseEmptyState.NO_MATCHES;
+        const titleMessage = state === BrowseEmptyState.SITE_PROMPT
+          ? UiMessage.BROWSE_SITE_PROMPT
+          : state === BrowseEmptyState.SITE_HOME_EMPTY
+            ? UiMessage.BROWSE_SITE_HOME_EMPTY
+            : UiMessage.BROWSE_SEARCH_EMPTY;
+        const hintMessage = state === BrowseEmptyState.SITE_PROMPT
+          ? UiMessage.BROWSE_SITE_PROMPT_HINT
+          : state === BrowseEmptyState.SITE_NO_RESULTS
+            ? UiMessage.BROWSE_SITE_EMPTY_HINT
+            : state === BrowseEmptyState.SITE_HOME_EMPTY
+              ? UiMessage.BROWSE_SITE_HOME_EMPTY_HINT
+              : UiMessage.BROWSE_SEARCH_EMPTY_HINT;
         BrowsePanel.setText(
           empty.querySelector(".bibilili-browse-empty-title"),
-          UiStrings.message(
-            state === BrowseEmptyState.SITE_PROMPT
-              ? UiMessage.BROWSE_SITE_PROMPT
-              : UiMessage.BROWSE_SEARCH_EMPTY,
-            language
-          )
+          UiStrings.message(titleMessage, language)
         );
         BrowsePanel.setText(
           empty.querySelector(".bibilili-browse-empty-hint"),
-          UiStrings.message(
-            state === BrowseEmptyState.SITE_PROMPT
-              ? UiMessage.BROWSE_SITE_PROMPT_HINT
-              : state === BrowseEmptyState.SITE_NO_RESULTS
-                ? UiMessage.BROWSE_SITE_EMPTY_HINT
-                : UiMessage.BROWSE_SEARCH_EMPTY_HINT,
-            language
-          )
+          UiStrings.message(hintMessage, language)
         );
         const clearText = UiStrings.message(UiMessage.BROWSE_SEARCH_CLEAR_ALL, language);
         const clear = empty.querySelector(".bibilili-browse-empty-clear");
@@ -8050,6 +8084,19 @@
           const siteText = UiStrings.message(UiMessage.BROWSE_SITE_SEARCH_FOR, language, [siteQuery]);
           if (site.textContent !== siteText) UiControl.setTextButtonLabel(site, siteText);
         }
+        const home = empty.querySelector(".bibilili-browse-empty-home");
+        home.hidden = !this.onShowHome || !this.data.showHome;
+        if (!home.hidden) {
+          const homeText = UiStrings.message(
+            state === BrowseEmptyState.SITE_HOME_EMPTY
+              ? UiMessage.SOURCE_MORE_RETRY_LABEL
+              : UiMessage.BROWSE_SITE_HOME_ACTION,
+            language
+          );
+          if (home.textContent !== homeText) UiControl.setTextButtonLabel(home, homeText);
+        }
+        const actions = empty.querySelector(".bibilili-browse-empty-actions");
+        actions.hidden = clear.hidden && site.hidden && home.hidden;
         return node;
       }
 
@@ -8107,6 +8154,8 @@
     renderTailRow(node) {
       const state = this.tailState();
       const source = this.data.source;
+      const solo = !this.data.sections?.length;
+      if (node.dataset.solo !== String(solo)) node.dataset.solo = String(solo);
       let tail = node.firstElementChild;
 
       if (!tail) {
@@ -8141,8 +8190,12 @@
       tail.disabled = false;
       tail.removeAttribute("aria-hidden");
       tail.removeAttribute("aria-busy");
+      const home = source.mode === SiteMode.HOME;
       if (state === "blocked") {
-        const blocked = UiStrings.message(UiMessage.BROWSE_SITE_BLOCKED, this.data.language);
+        const blocked = UiStrings.message(
+          home ? UiMessage.BROWSE_SITE_HOME_BLOCKED : UiMessage.BROWSE_SITE_BLOCKED,
+          this.data.language
+        );
         if (tail.textContent !== blocked) tail.textContent = blocked;
         UiControl.setLabel(tail, blocked);
         return;
@@ -8151,11 +8204,14 @@
         state === "error" ? UiMessage.SOURCE_MORE_RETRY_LABEL : UiMessage.SOURCE_MORE_LABEL,
         this.data.language
       );
+      const sourceName = home
+        ? UiStrings.message(UiMessage.BROWSE_SITE_HOME_LABEL, this.data.language)
+        : UiStrings.sourceLabel(source.kind, this.data.language);
       if (tail.textContent !== label) tail.textContent = label;
       UiControl.setLabel(tail, UiStrings.message(
         UiMessage.SOURCE_MORE_BUTTON_LABEL,
         this.data.language,
-        [label, UiStrings.sourceLabel(source.kind, this.data.language)]
+        [label, sourceName]
       ));
     }
 
@@ -8244,12 +8300,14 @@
       if (!source || !host?.requestMore || this.requestInFlight ||
           source.root !== null || !source.pagination?.hasMore) return;
 
+      const requestData = this.data;
       this.requestInFlight = true;
       this.lastRequestCount = this.entries.length;
       Promise.resolve(host.requestMore(source))
         .catch(() => {})
         .finally(() => {
           this.requestInFlight = false;
+          if (this.isOpen && this.data !== requestData) this.maybeRequestMore();
         });
     }
 
@@ -9048,16 +9106,16 @@
 
   /**
    * @typedef {object} SiteSearchRequests
-   * @property {(url: string, signal: AbortSignal) => Promise<object>} search JSON payload for one signed search URL.
+   * @property {(url: string, signal: AbortSignal) => Promise<object>} search JSON payload for one signed site URL.
    * @property {(signal: AbortSignal) => Promise<object>} nav Account navigation payload carrying WBI keys.
-   * @property {(url: string) => void} [openPage] Opens Bilibili's search page in a new tab.
+   * @property {(url: string) => void} [openPage] Opens Bilibili's search or home page in a new tab.
    */
 
   /**
-   * Holds the browse panel's site search for the layout session: the submitted
-   * query, retained result pages, and one active request. Its source record
-   * reuses account pagination states, so the browse grid drives continuation
-   * and retry unchanged.
+   * Holds the browse panel's site scope for the layout session: the active mode
+   * (idle, search, or homepage recommendations), retained pages, and one active
+   * request. Its source record reuses account pagination states, so the browse
+   * grid drives continuation and retry unchanged.
    */
   class SiteSearchSession {
     /**
@@ -9071,40 +9129,48 @@
       this.onChange = onChange;
       /** Signing keys cached for the layout session. */
       this.keys = null;
-      /** Increments per submitted query so each search is a new grid source. */
+      /** Increments per submitted query or feed load so each session is a new grid source. */
       this.searchId = 0;
       this.controller = null;
+      this.mode = SiteMode.IDLE;
       this.query = "";
       /** @type {VideoItem[]} */
       this.items = [];
       this.page = 0;
       this.pageCount = 0;
+      this.hasMore = false;
       this.status = AccountSourceStatus.READY;
-      /** Risk control stopped this search; Bilibili's own page takes over. */
+      /** Risk control stopped this request; Bilibili's own page takes over. */
       this.blocked = false;
       this.record = null;
     }
 
-    /** @returns {string} Grid source key for the current search. */
+    /** @returns {string} Grid source key for the current search or feed. */
     get key() {
       return SITE_SEARCH_KIND + ":" + this.searchId;
     }
 
+    /** @returns {boolean} Whether a search or homepage feed is active. */
+    isActive() {
+      return this.mode !== SiteMode.IDLE;
+    }
+
     /**
-     * Returns the results as a browse source, or null before a submission.
-     * Page zero means the first page has not loaded, so a failed first page
-     * keeps a retry row.
+     * Returns the results as a browse source, or null while idle. Page zero
+     * means the first page has not loaded, so a failed first page keeps a
+     * retry row.
      *
      * @returns {VideoListSource | null}
      */
     source() {
-      if (!this.query) return null;
+      if (this.mode === SiteMode.IDLE) return null;
       this.record ??= {
         kind: SITE_SEARCH_KIND,
+        mode: this.mode,
         root: null,
         items: this.items,
         pagination: {
-          hasMore: this.blocked || this.page === 0 || this.page < this.pageCount,
+          hasMore: this.blocked || this.page === 0 || this.hasMore,
           status: this.status,
           blocked: this.blocked
         }
@@ -9113,7 +9179,7 @@
     }
 
     /**
-     * Replaces the search. An empty query clears the results.
+     * Replaces the search. An empty query returns to idle.
      *
      * @param {string} query
      * @returns {Promise<void>}
@@ -9122,14 +9188,44 @@
       this.cancel();
       this.searchId += 1;
       this.query = String(query ?? "").trim();
+      this.mode = this.query ? SiteMode.SEARCH : SiteMode.IDLE;
       this.items = [];
       this.page = 0;
       this.pageCount = 0;
+      this.hasMore = false;
       this.blocked = false;
       this.status = AccountSourceStatus.READY;
       if (this.query) return this.load(1);
       this.changed();
       return Promise.resolve();
+    }
+
+    /**
+     * Starts loading Bilibili's homepage recommendation feed.
+     *
+     * @returns {Promise<void>}
+     */
+    home() {
+      this.cancel();
+      this.searchId += 1;
+      this.query = "";
+      this.mode = SiteMode.HOME;
+      this.items = [];
+      this.page = 0;
+      this.pageCount = 0;
+      this.hasMore = false;
+      this.blocked = false;
+      this.status = AccountSourceStatus.READY;
+      return this.load(1);
+    }
+
+    /**
+     * Clears active search results or homepage recommendations back to idle.
+     *
+     * @returns {Promise<void>}
+     */
+    clear() {
+      return this.search("");
     }
 
     /**
@@ -9157,13 +9253,15 @@
      */
     async load(page) {
       const controller = new AbortController();
+      const mode = this.mode;
+      const query = this.query;
       this.controller = controller;
       this.status = AccountSourceStatus.LOADING;
       this.changed();
 
       let payload = null;
       try {
-        payload = await this.fetchPage(this.query, page, controller.signal);
+        payload = await this.fetchPage(mode, query, page, controller.signal);
       } catch (_error) {
         payload = null;
       }
@@ -9173,11 +9271,20 @@
       const outcome = SiteSearchAdapter.outcome(payload);
       if (outcome === SiteSearchOutcome.RESULTS) {
         const known = new Set(this.items.map((item) => item.targetUrl));
-        const added = SiteSearchAdapter.itemsFromPayload(payload, this.language())
+        const parsed = mode === SiteMode.HOME
+          ? SiteSearchAdapter.homeItemsFromPayload(payload, this.language())
+          : SiteSearchAdapter.itemsFromPayload(payload, this.language());
+        const added = parsed
           .filter((item) => !known.has(item.targetUrl) && known.add(item.targetUrl));
         this.items = [...this.items, ...added];
         this.page = page;
-        this.pageCount = SiteSearchAdapter.pageCount(payload);
+        if (mode === SiteMode.HOME) {
+          this.pageCount = 0;
+          this.hasMore = SiteSearchAdapter.homeHasMore(payload, page);
+        } else {
+          this.pageCount = SiteSearchAdapter.pageCount(payload);
+          this.hasMore = page < this.pageCount;
+        }
         this.status = AccountSourceStatus.READY;
       } else {
         this.blocked = outcome === SiteSearchOutcome.BLOCKED;
@@ -9189,21 +9296,22 @@
     /**
      * Requests one signed page. A rejected signature refreshes the keys once.
      *
+     * @param {string} mode Closed SiteMode value.
      * @param {string} query
      * @param {number} page
      * @param {AbortSignal} signal
      * @returns {Promise<object | null>}
      */
-    async fetchPage(query, page, signal) {
+    async fetchPage(mode, query, page, signal) {
       for (let attempt = 0; attempt < 2; attempt += 1) {
         if (!this.keys || attempt > 0) {
           this.keys = WbiSigner.keysFromNav(await this.requests.nav(signal));
         }
         if (!this.keys) return null;
-        const payload = await this.requests.search(
-          SiteSearchAdapter.requestUrl(query, page, this.keys),
-          signal
-        );
+        const url = mode === SiteMode.HOME
+          ? SiteSearchAdapter.homeRequestUrl(page, this.keys)
+          : SiteSearchAdapter.requestUrl(query, page, this.keys);
+        const payload = await this.requests.search(url, signal);
         if (SiteSearchAdapter.outcome(payload) !== SiteSearchOutcome.REJECTED) return payload;
       }
       return null;
@@ -9351,8 +9459,15 @@
       this.searchInput.autocomplete = "off";
       this.searchInput.setAttribute("aria-controls", BROWSE_GRID_ID);
       this.searchInput.addEventListener("input", () => {
-        if (this.scope === BrowseScope.SITE) this.siteText = this.searchInput.value;
-        else this.applyQuery(this.searchInput.value);
+        if (this.scope === BrowseScope.SITE) {
+          const hadText = Boolean(this.siteText.trim());
+          this.siteText = this.searchInput.value;
+          if (this.site && !this.site.isActive() && hadText !== Boolean(this.siteText.trim())) {
+            this.renderContent();
+          }
+        } else {
+          this.applyQuery(this.searchInput.value);
+        }
       });
       this.searchField = document.createElement("div");
       this.searchField.className = "bibilili-browse-search-field";
@@ -9420,6 +9535,7 @@
         onFocusLoss: () => this.searchInput.focus?.({ preventScroll: true }),
         onClearCriteria: () => this.clearSearch(),
         onSearchSite: this.site ? () => this.searchSiteFromSource() : null,
+        onShowHome: this.site ? () => this.showSiteHome() : null,
         onOpenSite: () => this.openSitePage()
       });
       this.body.append(this.grid.root);
@@ -9556,11 +9672,14 @@
       const site = this.scope === BrowseScope.SITE;
       const message = (name, substitutions) => UiStrings.message(name, this.language, substitutions);
       this.panel.dataset.scope = this.scope;
+      const siteHome = this.site?.mode === SiteMode.HOME;
       const siteQuery = this.site?.query ?? "";
       BrowsePanel.setText(this.title, site
-        ? siteQuery
-          ? message(UiMessage.BROWSE_SITE_TITLE, [siteQuery])
-          : message(UiMessage.BROWSE_SITE_SCOPE_LABEL)
+        ? siteHome
+          ? message(UiMessage.BROWSE_SITE_TITLE, [message(UiMessage.BROWSE_SITE_HOME_LABEL)])
+          : siteQuery
+            ? message(UiMessage.BROWSE_SITE_TITLE, [siteQuery])
+            : message(UiMessage.BROWSE_SITE_SCOPE_LABEL)
         : this.sourceTitle);
       const searchLabel = message(site ? UiMessage.BROWSE_SITE_SEARCH_LABEL : UiMessage.BROWSE_SEARCH_LABEL);
       if (this.searchInput.placeholder !== searchLabel) {
@@ -9600,7 +9719,7 @@
       }
     }
 
-    /** Renders site results in Bilibili's order as one ungrouped section. */
+    /** Renders site results or homepage recommendations as one ungrouped section. */
     renderSiteContent() {
       const source = this.site.source();
       const keyCounts = new Map();
@@ -9612,6 +9731,13 @@
           : "site:" + item.targetUrl,
         isCurrent: false
       }));
+      const emptyState = !source
+        ? BrowseEmptyState.SITE_PROMPT
+        : this.site.mode === SiteMode.HOME
+          ? BrowseEmptyState.SITE_HOME_EMPTY
+          : BrowseEmptyState.SITE_NO_RESULTS;
+      const showHome = (!source && !this.siteText.trim()) ||
+        emptyState === BrowseEmptyState.SITE_HOME_EMPTY;
       this.sections = BrowseDateGrouping.build(entries, this.language);
       this.facets = null;
       this.filteredCount = entries.length;
@@ -9622,7 +9748,8 @@
         sections: this.sections,
         language: this.language,
         filtered: false,
-        emptyState: source ? BrowseEmptyState.SITE_NO_RESULTS : BrowseEmptyState.SITE_PROMPT,
+        emptyState,
+        showHome,
         scan: null
       });
       this.filterBar.render(null, BrowseFilters.empty(), this.language);
@@ -9714,12 +9841,13 @@
     renderHeaderCount() {
       const format = new Intl.NumberFormat(UiStrings.numberLocale(this.language));
       if (this.scope === BrowseScope.SITE) {
-        const text = this.site.query
+        const text = this.site.isActive()
           ? UiStrings.message(UiMessage.BROWSE_ITEM_COUNT_LABEL, this.language, [
               format.format(this.site.items.length)
             ])
           : "";
         BrowsePanel.setText(this.count, text);
+        if (this.count.hidden !== !text) this.count.hidden = !text;
         return;
       }
       const count = this.source ? this.filteredCount : this.headerCount;
@@ -9733,6 +9861,7 @@
         [label]
       );
       if (this.count.textContent !== text) this.count.textContent = text;
+      if (this.count.hidden) this.count.hidden = false;
     }
 
     /**
@@ -9783,11 +9912,11 @@
      */
     clearSearch() {
       if (this.scope === BrowseScope.SITE) {
-        if (!this.searchInput.value && !this.site.query) return false;
+        if (!this.searchInput.value && !this.site.isActive()) return false;
         this.searchInput.value = "";
         this.siteText = "";
         this.positions[BrowseScope.SITE] = null;
-        void this.site.search("");
+        void this.site.clear();
         this.searchInput.focus?.({ preventScroll: true });
         return true;
       }
@@ -10193,8 +10322,19 @@
      */
     submitSite(text) {
       this.siteText = text;
+      if (!String(text ?? "").trim() && this.site?.mode === SiteMode.HOME) return;
       this.positions[BrowseScope.SITE] = null;
       void this.site?.search(text);
+    }
+
+    /** Loads Bilibili homepage recommendations in site scope. */
+    showSiteHome() {
+      if (!this.site) return;
+      this.searchInput.value = "";
+      this.siteText = "";
+      this.positions[BrowseScope.SITE] = null;
+      void this.site.home();
+      this.searchInput.focus?.({ preventScroll: true });
     }
 
     /** Searches Bilibili for the source query from the no-matches state. */
@@ -10205,9 +10345,14 @@
       this.searchInput.focus?.({ preventScroll: true });
     }
 
-    /** Opens the current site query on Bilibili's search page. */
+    /** Opens the current site query or homepage on Bilibili. */
     openSitePage() {
-      const query = this.site?.query;
+      if (!this.site) return;
+      if (this.site.mode === SiteMode.HOME) {
+        this.openPage?.(SiteSearchAdapter.homePageUrl());
+        return;
+      }
+      const query = this.site.query;
       if (query) this.openPage?.(SiteSearchAdapter.pageUrl(query));
     }
 
@@ -17251,6 +17396,7 @@
       LayoutRoot,
       RailWindow,
       RegionDiscovery,
+      SiteMode,
       SiteSearchSession,
       SourceAdapter,
       WatchActionKind,
