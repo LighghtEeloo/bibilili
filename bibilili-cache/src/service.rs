@@ -236,7 +236,10 @@ pub fn install_binary(src_exe: &Path, dest_exe: &Path) -> Result<bool, String> {
         .map_err(|e| format!("failed to create install directory {}: {e}", parent.display()))?;
 
     let already_same = dest_exe.exists()
-        && fs::canonicalize(src_exe).ok() == fs::canonicalize(dest_exe).ok();
+        && matches!(
+            (fs::canonicalize(src_exe), fs::canonicalize(dest_exe)),
+            (Ok(a), Ok(b)) if a == b
+        );
 
     if !already_same {
         let tmp_name = format!(
@@ -395,11 +398,40 @@ pub fn render_systemd_unit(bin_path: &Path, port: u16, data_dir: &Path) -> Strin
     )
 }
 
+/// Escapes one argument for Windows `CommandLineToArgvW` quoting rules.
+pub fn escape_windows_arg(arg: &str) -> String {
+    let mut out = String::with_capacity(arg.len() + 2);
+    out.push('"');
+    let mut backslashes = 0usize;
+    for ch in arg.chars() {
+        if ch == '\\' {
+            backslashes += 1;
+        } else if ch == '"' {
+            for _ in 0..(backslashes * 2 + 1) {
+                out.push('\\');
+            }
+            out.push('"');
+            backslashes = 0;
+        } else {
+            for _ in 0..backslashes {
+                out.push('\\');
+            }
+            out.push(ch);
+            backslashes = 0;
+        }
+    }
+    for _ in 0..(backslashes * 2) {
+        out.push('\\');
+    }
+    out.push('"');
+    out
+}
+
 /// Renders the Windows HKCU Run registry command line for `bibilili-cache`.
 pub fn render_windows_run_command(bin_path: &Path, port: u16, data_dir: &Path) -> String {
-    let bin = bin_path.to_string_lossy().replace('"', "\\\"");
-    let data = data_dir.to_string_lossy().replace('"', "\\\"");
-    format!("\"{bin}\" serve --port {port} --data-dir \"{data}\"")
+    let bin = escape_windows_arg(&bin_path.to_string_lossy());
+    let data = escape_windows_arg(&data_dir.to_string_lossy());
+    format!("{bin} serve --port {port} --data-dir {data}")
 }
 
 /// Ensures/loads the pairing token and prints it to stdout.
@@ -415,6 +447,8 @@ pub fn run_install(port: u16, data_dir: &Path) -> Result<(), String> {
     let current_exe = std::env::current_exe()
         .map_err(|e| format!("failed to locate current executable: {e}"))?;
     let dest_exe = installed_binary_path()?;
+    #[cfg(target_os = "windows")]
+    stop_other_windows_instances();
     install_binary(&current_exe, &dest_exe)?;
 
     let abs_data_dir = absolutize_path(data_dir);
@@ -517,12 +551,35 @@ fn current_uid() -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
+fn bootout_launchd_agent(plist_path: &Path) {
+    if let Some(uid) = current_uid() {
+        let target = format!("gui/{uid}/{LAUNCHD_LABEL}");
+        let _ = Command::new("launchctl")
+            .args(["bootout", &target])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    } else {
+        let plist_str = plist_path.to_string_lossy().into_owned();
+        let _ = Command::new("launchctl")
+            .args(["unload", "-w", &plist_str])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+#[cfg(target_os = "macos")]
 fn install_os_service(bin_path: &Path, port: u16, data_dir: &Path) -> Result<(), String> {
     let plist_path = launchd_plist_path()?;
     if let Some(parent) = plist_path.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| format!("failed to create {}: {e}", parent.display()))?;
     }
+
+    bootout_launchd_agent(&plist_path);
 
     let plist = render_launchd_plist(bin_path, port, data_dir);
     crate::storage::atomic_write_bytes(&plist_path, plist.as_bytes())
@@ -531,9 +588,6 @@ fn install_os_service(bin_path: &Path, port: u16, data_dir: &Path) -> Result<(),
     let plist_str = plist_path.to_string_lossy().into_owned();
     if let Some(uid) = current_uid() {
         let domain = format!("gui/{uid}");
-        let _ = Command::new("launchctl")
-            .args(["bootout", &domain, &plist_str])
-            .status();
         let boot = Command::new("launchctl")
             .args(["bootstrap", &domain, &plist_str])
             .status();
@@ -555,18 +609,7 @@ fn install_os_service(bin_path: &Path, port: u16, data_dir: &Path) -> Result<(),
 #[cfg(target_os = "macos")]
 fn uninstall_os_service() -> Result<(), String> {
     let plist_path = launchd_plist_path()?;
-    let plist_str = plist_path.to_string_lossy().into_owned();
-
-    if let Some(uid) = current_uid() {
-        let domain = format!("gui/{uid}");
-        let _ = Command::new("launchctl")
-            .args(["bootout", &domain, &plist_str])
-            .status();
-    } else {
-        let _ = Command::new("launchctl")
-            .args(["unload", "-w", &plist_str])
-            .status();
-    }
+    bootout_launchd_agent(&plist_path);
 
     if plist_path.exists() {
         fs::remove_file(&plist_path)
@@ -686,10 +729,31 @@ fn install_os_service(bin_path: &Path, port: u16, data_dir: &Path) -> Result<(),
 }
 
 #[cfg(target_os = "windows")]
+fn stop_other_windows_instances() {
+    let pid_filter = format!("PID ne {}", std::process::id());
+    let _ = Command::new("taskkill")
+        .args([
+            "/F",
+            "/FI",
+            "IMAGENAME eq bibilili-cache.exe",
+            "/FI",
+            &pid_filter,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+#[cfg(target_os = "windows")]
 fn uninstall_os_service() -> Result<(), String> {
     let _ = Command::new("reg")
         .args(["delete", WINDOWS_RUN_KEY, "/v", WINDOWS_RUN_VALUE, "/f"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status();
+    stop_other_windows_instances();
     Ok(())
 }
 
@@ -809,6 +873,13 @@ mod tests {
             render_windows_run_command(bin, 47123, data),
             r#""C:\Users\Test User\AppData\Local\BibililiCache\bin\bibilili-cache.exe" serve --port 47123 --data-dir "C:\Users\Test User\AppData\Local\BibililiCache""#
         );
+
+        let trailing = Path::new(r"C:\BibililiCache\");
+        assert_eq!(
+            render_windows_run_command(bin, 47123, trailing),
+            r#""C:\Users\Test User\AppData\Local\BibililiCache\bin\bibilili-cache.exe" serve --port 47123 --data-dir "C:\BibililiCache\\""#
+        );
+        assert_eq!(escape_windows_arg(r#"a\"b\\"#), r#""a\\\"b\\\\""#);
     }
 
     #[test]
