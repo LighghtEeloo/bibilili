@@ -942,6 +942,10 @@
     "message": "请启动本地 bibilili-cache 服务，然后测试连接。",
     "description": "Remedy shown when the local cache service is unreachable."
   },
+  "cacheDownloadLinkLabel": {
+    "message": "下载 bibilili-cache",
+    "description": "External link text to GitHub Releases when bibilili-cache is disconnected."
+  },
   "cacheUnauthorizedLabel": {
     "message": "未授权",
     "description": "Cache service readiness state when the pairing token is missing or rejected."
@@ -1273,6 +1277,18 @@
   "cacheFolderSection": {
     "message": "缓存文件夹",
     "description": "Settings Cache tab section heading for cache folder path and actions."
+  },
+  "cacheFolderPathLabel": {
+    "message": "文件夹路径",
+    "description": "Input label for the editable cache folder path in Settings."
+  },
+  "cacheFolderPathPlaceholder": {
+    "message": "/path/to/Bibilili",
+    "description": "Placeholder example for the editable cache folder path input."
+  },
+  "cacheFolderSaveButton": {
+    "message": "保存",
+    "description": "Button saving the edited cache folder path to the local cache service."
   },
   "cacheFolderUnknown": {
     "message": "连接服务后可查看缓存文件夹。",

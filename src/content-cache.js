@@ -15,6 +15,7 @@
   /** Batch size above which the popup asks for explicit inline confirmation. */
   const CACHE_BATCH_CONFIRM_THRESHOLD = 20;
   const CACHE_POPUP_ID = "bibilili-cache-popup";
+  const CACHE_RELEASES_URL = "https://github.com/LighghtEeloo/bibilili/releases";
 
   const QUALITY_CHOICES = Object.freeze([
     { kind: CacheQuality.BEST, message: UiMessage.CACHE_QUALITY_BEST },
@@ -135,17 +136,22 @@
     if (parts.body.textContent !== text) parts.body.textContent = text;
   }
 
-  /** Creates a status/alert box containing concise text plus an expandable detail block. */
+  /** Creates a status/alert box containing concise text, an optional Releases link, and raw error details. */
   function createNoticeBox(doc, className = "bibilili-cache-notice", role = "status") {
     const box = el(doc, "div", className);
     box.setAttribute("role", role);
     const text = el(doc, "p", "bibilili-cache-notice-text");
+    const link = el(doc, "a", "bibilili-cache-notice-link");
+    link.href = CACHE_RELEASES_URL;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.hidden = true;
     const details = createErrorDetails(doc);
-    box.append(text, details.details);
-    return { box, text, details };
+    box.append(text, link, details.details);
+    return { box, text, link, details };
   }
 
-  /** Renders readiness badge tone, text, non-ready remedy, and raw detail disclosure. */
+  /** Renders readiness badge tone, text, non-ready remedy, Releases download link, and raw detail disclosure. */
   function renderReadinessStatus(badge, notice, controller, language, idleMessageKey) {
     const { readiness, checking, lastError } = controller;
     if (!readiness) {
@@ -153,6 +159,7 @@
       badge.dataset.tone = "idle";
       badge.textContent = UiStrings.message(checking ? UiMessage.CACHE_CHECKING_LABEL : idleMessageKey, language);
       notice.box.hidden = true;
+      if (notice.link) notice.link.hidden = true;
       return;
     }
     const info = CacheController.readinessInfo(readiness, language);
@@ -161,6 +168,11 @@
     badge.textContent = info.label;
     notice.box.hidden = !info.remedy;
     notice.text.textContent = info.remedy;
+    if (notice.link) {
+      const showLink = readiness === CacheReadiness.DISCONNECTED;
+      notice.link.hidden = !showLink;
+      if (showLink) notice.link.textContent = UiStrings.message(UiMessage.CACHE_DOWNLOAD_LINK_LABEL, language);
+    }
     syncErrorDetails(notice.details, info.remedy ? lastError?.detail : null, language);
   }
 
@@ -686,6 +698,8 @@
       this.labels = new Map();
       this.portDirty = false;
       this.loginDirty = false;
+      this.folderDirty = false;
+      this.savingFolder = false;
       this.pairingFeedback = this.loginFeedback = this.folderFeedback = null;
     }
 
@@ -798,16 +812,23 @@
 
     buildFolderSection(doc) {
       const section = settingsSection(doc, this.labels, UiMessage.CACHE_FOLDER_SECTION);
-      this.folderPath = el(doc, "p", "bibilili-cache-folder-path");
+      const pathField = inputRow(
+        doc, this.labels, "cacheFolderPath", UiMessage.CACHE_FOLDER_PATH_LABEL,
+        "text", "bibilili-cache-input bibilili-cache-folder-input",
+        () => { this.folderDirty = true; }
+      );
+      this.folderInput = pathField.input;
       const actions = el(doc, "div", "bibilili-cache-inline-actions");
+      this.folderSaveButton = actionBtn(doc, this.labels, "bibilili-settings-placement bibilili-cache-action",
+        UiMessage.CACHE_FOLDER_SAVE_BUTTON, () => { void this.handleFolderSave(); });
       this.revealFolderButton = actionBtn(doc, this.labels, "bibilili-settings-placement bibilili-cache-action",
         UiMessage.CACHE_REVEAL_BUTTON, () => { void this.handleRevealFolder(); });
       this.clearTempButton = actionBtn(doc, this.labels, "bibilili-settings-placement bibilili-cache-action",
         UiMessage.CACHE_CLEAR_TEMP_BUTTON, () => { void this.handleClearTemp(); });
-      actions.append(this.revealFolderButton, this.clearTempButton);
+      actions.append(this.folderSaveButton, this.revealFolderButton, this.clearTempButton);
       const fb = feedbackNodes(doc);
       Object.assign(this, { folderStatus: fb.status, folderDetails: fb.details });
-      section.append(this.folderPath, actions, fb.status, fb.details.details);
+      section.append(pathField.row, actions, fb.status, fb.details.details);
       return section;
     }
 
@@ -845,6 +866,27 @@
       this.loginFeedback = response?.ok
         ? { ok: true, messageKey: UiMessage.CACHE_CONFIG_SAVED, error: null }
         : { ok: false, messageKey: null, error: response?.error ?? null };
+      this.render(this.language);
+    }
+
+    async handleFolderSave() {
+      const cacheDir = this.folderInput.value.trim();
+      if (!cacheDir) {
+        this.folderFeedback = { ok: false, messageKey: null, error: { code: CacheErrorCode.INVALID_REQUEST, detail: null } };
+        this.render(this.language);
+        return;
+      }
+      this.savingFolder = true;
+      this.folderSaveButton.disabled = true;
+      const response = await this.controller.updateServiceConfig({ cacheDir });
+      this.savingFolder = false;
+      if (response?.ok) {
+        this.folderDirty = false;
+        if (response.data?.cacheDir) this.folderInput.value = response.data.cacheDir;
+        this.folderFeedback = { ok: true, messageKey: UiMessage.CACHE_CONFIG_SAVED, error: null };
+      } else {
+        this.folderFeedback = { ok: false, messageKey: null, error: response?.error ?? null };
+      }
       this.render(this.language);
     }
 
@@ -911,10 +953,16 @@
       this.coverSwitch.checked = prefs.cover;
       if (this.concurrencySelect.value !== String(prefs.concurrency)) this.concurrencySelect.value = String(prefs.concurrency);
 
-      this.folderPath.textContent = status?.cacheDir || message(UiMessage.CACHE_FOLDER_UNKNOWN);
-      this.revealFolderButton.disabled = !status;
-      this.clearTempButton.disabled = !status;
-      if (this.folderFeedback?.ok) {
+      const canEditFolder = Boolean(status);
+      this.folderInput.disabled = !canEditFolder;
+      this.folderInput.placeholder = message(canEditFolder ? UiMessage.CACHE_FOLDER_PATH_PLACEHOLDER : UiMessage.CACHE_FOLDER_UNKNOWN);
+      if (!this.folderDirty && this.document.activeElement !== this.folderInput) {
+        this.folderInput.value = status?.cacheDir ?? "";
+      }
+      this.folderSaveButton.disabled = !canEditFolder || this.savingFolder;
+      this.revealFolderButton.disabled = !canEditFolder;
+      this.clearTempButton.disabled = !canEditFolder;
+      if (this.folderFeedback?.ok && Number.isFinite(this.folderFeedback.removedCount)) {
         this.folderStatus.dataset.state = "ok";
         this.folderStatus.textContent = message(UiMessage.CACHE_TEMP_CLEARED, [String(this.folderFeedback.removedCount)]);
         syncErrorDetails(this.folderDetails, null, language);

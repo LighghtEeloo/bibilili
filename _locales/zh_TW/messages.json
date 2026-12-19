@@ -942,6 +942,10 @@
     "message": "請啟動本機 bibilili-cache 服務，然後測試連線。",
     "description": "Remedy shown when the local cache service is unreachable."
   },
+  "cacheDownloadLinkLabel": {
+    "message": "下載 bibilili-cache",
+    "description": "External link text to GitHub Releases when bibilili-cache is disconnected."
+  },
   "cacheUnauthorizedLabel": {
     "message": "未授權",
     "description": "Cache service readiness state when the pairing token is missing or rejected."
@@ -1273,6 +1277,18 @@
   "cacheFolderSection": {
     "message": "快取資料夾",
     "description": "Settings Cache tab section heading for cache folder path and actions."
+  },
+  "cacheFolderPathLabel": {
+    "message": "資料夾路徑",
+    "description": "Input label for the editable cache folder path in Settings."
+  },
+  "cacheFolderPathPlaceholder": {
+    "message": "/path/to/Bibilili",
+    "description": "Placeholder example for the editable cache folder path input."
+  },
+  "cacheFolderSaveButton": {
+    "message": "儲存",
+    "description": "Button saving the edited cache folder path to the local cache service."
   },
   "cacheFolderUnknown": {
     "message": "連線服務後可檢視快取資料夾。",

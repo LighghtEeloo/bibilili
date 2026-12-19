@@ -3895,8 +3895,12 @@ label.bibilili-settings-row,
 .bibilili-cache-confirm-text,
 .bibilili-cache-quality-note,
 .bibilili-cache-job-error,
-.bibilili-cache-folder-path,
 .bibilili-cache-queue-empty { margin: 0; overflow-wrap: anywhere; }
+
+.bibilili-cache-notice-link {
+  display: inline-block; margin-top: 6px; color: var(--bibilili-selected-border);
+  font-size: 12px; font-weight: 500; text-decoration: underline; text-underline-offset: 2px;
+}
 
 .bibilili-cache-quality-note,
 .bibilili-cache-job-error,
@@ -3905,16 +3909,11 @@ label.bibilili-settings-row,
 .bibilili-cache-error-details { margin-top: 6px; color: var(--bibilili-muted); font-size: 11px; }
 .bibilili-cache-error-details > summary { cursor: pointer; }
 
-.bibilili-cache-error-raw,
-.bibilili-cache-folder-path {
-  padding: 6px 8px; border: 1px solid var(--bibilili-border); border-radius: 5px;
-  background: var(--bibilili-panel); color: var(--bibilili-text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
-}
-
 .bibilili-cache-error-raw {
-  margin: 4px 0 0; max-height: 120px; overflow: auto;
-  background: var(--bibilili-panel-raised); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere;
+  padding: 6px 8px; border: 1px solid var(--bibilili-border); border-radius: 5px;
+  background: var(--bibilili-panel-raised); color: var(--bibilili-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+  margin: 4px 0 0; max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
 }
 
 .bibilili-cache-input {
@@ -3922,6 +3921,9 @@ label.bibilili-settings-row,
   border: 1px solid var(--bibilili-button-border); border-radius: 5px;
   color: var(--bibilili-text); background: var(--bibilili-panel);
 }
+
+.bibilili-cache-input:disabled { opacity: 0.5; }
+.bibilili-cache-folder-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 
 .bibilili-cache-port-input { width: 110px; font-variant-numeric: tabular-nums; }
 .bibilili-cache-action { border-color: var(--bibilili-button-border); color: var(--bibilili-text); background: var(--bibilili-control-bg); }

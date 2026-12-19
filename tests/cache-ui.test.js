@@ -87,7 +87,14 @@ async function cacheUiFixture(t, {
       if (method === "GET" && apiPath === "/api/v1/jobs") return { ok: true, data: { jobs: [] } };
       if (method === "GET" && apiPath === "/api/v1/entries") return { ok: true, data: { entries: [] } };
       if (method === "PATCH" && apiPath === "/api/v1/config") {
-        return { ok: true, data: readyStatus({ ...(body.login ? { login: { ...body.login, error: null } } : {}), ...(body.concurrency ? { concurrency: body.concurrency } : {}) }) };
+        return {
+          ok: true,
+          data: readyStatus({
+            ...(body.login ? { login: { ...body.login, error: null } } : {}),
+            ...(body.concurrency ? { concurrency: body.concurrency } : {}),
+            ...(body.cacheDir ? { cacheDir: body.cacheDir } : {})
+          })
+        };
       }
       if (method === "POST" && apiPath === "/api/v1/folder/reveal") return { ok: true, data: { ok: true } };
       if (method === "POST" && apiPath === "/api/v1/temp/clear") return { ok: true, data: { removedCount: 3 } };
@@ -455,7 +462,8 @@ test("CacheSettingsView renders readiness remedies, pairing without leaking toke
   assert.equal(view.ytdlpHint.hidden, false);
   assert.equal(view.ffmpegHint.hidden, false);
   assert.equal(view.versionText.textContent.includes("0.2.0"), true);
-  assert.equal(view.folderPath.textContent, "/Users/test/Movies/Bibilili");
+  assert.equal(view.folderInput.value, "/Users/test/Movies/Bibilili");
+  assert.equal(view.statusNotice.link.hidden, true);
   assert.equal(view.loginStatus.dataset.state, "error");
   assert.equal(view.loginDetails.body.textContent, "cookies file not found");
 
@@ -987,4 +995,119 @@ test("closed cache surfaces skip re-renders on poll ticks and active CacheSettin
   cacheController.notify();
   assert.equal(settingsRender.mock.callCount(), 1, "active CacheSettingsView renders once per notification");
   assert.equal(popupRender.mock.callCount(), 0, "closed CachePopupView stays silent");
+});
+
+test("disconnected readiness shows safe Releases download link in Settings and Popup and hides it once connected", async (t) => {
+  let connected = false;
+  const { settingsView, cachePopup, layout, anchor } = await cacheUiFixture(t, {
+    viewMode: SettingsViewMode.FULLY_FLEDGED,
+    responder: async (message) => {
+      if (message.op === "request" && message.payload.path === "/api/v1/status") {
+        return connected
+          ? { ok: true, data: readyStatus() }
+          : { ok: false, error: { code: CacheErrorCode.DISCONNECTED, detail: "ECONNREFUSED" } };
+      }
+      return undefined;
+    }
+  });
+  t.mock.method(cachePopup.panel, "position", () => {});
+  t.mock.method(settingsView.panel, "position", () => {});
+
+  settingsView.toggle(anchor);
+  settingsView.selectTab(SettingsTab.CACHE);
+  await flushAsync();
+
+  const settingsLink = settingsView.cacheView.statusNotice.link;
+  assert.equal(settingsLink.hidden, false);
+  assert.equal(settingsLink.href, "https://github.com/LighghtEeloo/bibilili/releases");
+  assert.equal(settingsLink.target, "_blank");
+  assert.equal(settingsLink.rel, "noopener noreferrer");
+  assert.equal(settingsLink.textContent, UiStrings.message(UiMessage.CACHE_DOWNLOAD_LINK_LABEL, "en"));
+  assert.equal(settingsView.cacheView.folderInput.disabled, true);
+  assert.equal(settingsView.cacheView.folderSaveButton.disabled, true);
+
+  layout.actionButtons.get(WatchActionKind.CACHE).dispatch("click");
+  await flushAsync();
+  const popupLink = cachePopup.statusNotice.link;
+  assert.equal(popupLink.hidden, false);
+  assert.equal(popupLink.href, "https://github.com/LighghtEeloo/bibilili/releases");
+  assert.equal(popupLink.target, "_blank");
+  assert.equal(popupLink.rel, "noopener noreferrer");
+  assert.equal(popupLink.textContent, UiStrings.message(UiMessage.CACHE_DOWNLOAD_LINK_LABEL, "en"));
+
+  connected = true;
+  cachePopup.retestButton.dispatch("click");
+  await flushAsync();
+  assert.equal(popupLink.hidden, true);
+
+  settingsView.toggle(anchor);
+  await flushAsync();
+  assert.equal(settingsLink.hidden, true);
+  assert.equal(settingsView.cacheView.folderInput.disabled, false);
+  assert.equal(settingsView.cacheView.folderSaveButton.disabled, false);
+});
+
+test("CacheSettingsView editable cache folder saves via PATCH, shows errors, and preserves focused/unsaved typing on polls", async (t) => {
+  let serverDir = "/Users/test/Movies/Bibilili";
+  let rejectNext = false;
+  const { cacheController, settingsView, document, anchor, sent } = await cacheUiFixture(t, {
+    viewMode: SettingsViewMode.FULLY_FLEDGED,
+    responder: async (message) => {
+      if (message.op !== "request") return undefined;
+      if (message.payload.method === "GET" && message.payload.path === "/api/v1/status") {
+        return { ok: true, data: readyStatus({ cacheDir: serverDir }) };
+      }
+      if (message.payload.method === "PATCH" && message.payload.path === "/api/v1/config") {
+        if (rejectNext) {
+          return { ok: false, error: { code: CacheErrorCode.INVALID_REQUEST, detail: "cacheDir must be an absolute path" } };
+        }
+        serverDir = message.payload.body.cacheDir;
+        return { ok: true, data: readyStatus({ cacheDir: serverDir }) };
+      }
+      return undefined;
+    }
+  });
+  t.mock.method(settingsView.panel, "position", () => {});
+
+  settingsView.toggle(anchor);
+  settingsView.selectTab(SettingsTab.CACHE);
+  await flushAsync();
+
+  const view = settingsView.cacheView;
+  assert.equal(view.folderInput.value, "/Users/test/Movies/Bibilili");
+
+  // Unsaved typing while focused survives poll/status notifications.
+  view.folderInput.focus();
+  view.folderInput.value = "/Volumes/Media/Bibilili";
+  view.folderInput.dispatch("input");
+  assert.equal(document.activeElement, view.folderInput);
+  cacheController.notify();
+  assert.equal(view.folderInput.value, "/Volumes/Media/Bibilili");
+
+  // Saving an invalid path surfaces inline error + details without wiping user input.
+  rejectNext = true;
+  view.folderInput.value = "relative/path";
+  view.folderSaveButton.dispatch("click");
+  await flushAsync();
+  assert.equal(view.folderStatus.dataset.state, "error");
+  assert.equal(view.folderDetails.body.textContent, "cacheDir must be an absolute path");
+  assert.equal(view.folderInput.value, "relative/path");
+
+  // Saving a valid absolute path sends PATCH { cacheDir }, updates status, and shows saved feedback.
+  rejectNext = false;
+  view.folderInput.value = "  /Volumes/Media/Bibilili  ";
+  view.folderSaveButton.dispatch("click");
+  await flushAsync();
+  const folderPatch = sent.filter((m) => m.op === "request" && m.payload.method === "PATCH" && m.payload.body?.cacheDir).at(-1);
+  assert.deepEqual(folderPatch.payload.body, { cacheDir: "/Volumes/Media/Bibilili" });
+  assert.equal(view.folderStatus.dataset.state, "ok");
+  assert.equal(view.folderStatus.textContent, UiStrings.message(UiMessage.CACHE_CONFIG_SAVED, "en"));
+  assert.equal(view.folderInput.value, "/Volumes/Media/Bibilili");
+
+  // Once unfocused and clean, subsequent server updates sync into the input.
+  document.activeElement = document.body;
+  serverDir = "/Volumes/Media/Updated";
+  await cacheController.retest();
+  await flushAsync();
+  assert.equal(view.folderInput.value, "/Volumes/Media/Updated");
 });
