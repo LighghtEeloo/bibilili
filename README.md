@@ -43,17 +43,33 @@ Playback, comments, and links remain Bilibili's own controls.
 ## Local Cache (optional)
 
 Bibilili can pair with a local loopback companion service (`bibilili-cache`) to
-cache watch videos, subtitles, and covers locally via `yt-dlp` and `ffmpeg`:
+cache watch videos, subtitles, and covers locally via `yt-dlp` and `ffmpeg`.
 
-```sh
-cargo run --manifest-path bibilili-cache/Cargo.toml
-```
+Install `bibilili-cache` using any of the following options:
 
-On first start, `bibilili-cache` prints its pairing token and port (`47123` by
-default). Local Cache is off by default: enable **Local cache** in
-**Settings → Features** (visible in Fully fledged and Advanced Settings) to
-grant optional loopback (`http://127.0.0.1/*`) permission, then paste the token
-in **Settings → Cache** to pair. Idle watch pages make no local-cache requests.
+- **GitHub Releases**: download the archive for your platform from
+  [Releases](https://github.com/LighghtEeloo/bibilili/releases), then register
+  and start the background service:
+
+  ```sh
+  bibilili-cache install
+  ```
+
+  Use `bibilili-cache status`, `bibilili-cache token`, or
+  `bibilili-cache uninstall` to inspect, print the pairing token, or remove the
+  service while keeping your cached videos and data directory.
+- **Homebrew**: `brew install LighghtEeloo/tap/bibilili-cache && brew services start bibilili-cache`
+- **Nix**: `nix run github:LighghtEeloo/bibilili` (bundles `yt-dlp` and `ffmpeg` on `PATH`)
+- **AUR (Arch Linux)**: install `bibilili-cache-bin` with your AUR helper
+- **Winget (Windows)**: `winget install LighghtEeloo.BibililiCache`
+- **From source**: `cargo run --manifest-path bibilili-cache/Cargo.toml`
+
+`bibilili-cache` listens on `127.0.0.1:47123` by default and prints its pairing
+token (`install` also copies the token to the clipboard when available). Local
+Cache is off by default: enable **Local cache** in **Settings → Features**
+(visible in Fully fledged and Advanced Settings) to grant optional loopback
+(`http://127.0.0.1/*`) permission, then paste the token in **Settings → Cache**
+to pair. Idle watch pages make no local-cache requests.
 
 ## Privacy
 

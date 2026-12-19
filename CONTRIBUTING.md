@@ -140,3 +140,20 @@ submission or an upload already in progress. If a Chrome upload succeeded but
 the publication request failed, check the draft version in the dashboard and
 submit that draft there if a retry cannot re-upload it. Do not cancel a pending
 submission or overwrite a draft without verifying its version.
+
+## Local Cache service releases
+
+`.github/workflows/release-cache.yml` builds prebuilt `bibilili-cache` binaries
+for macOS (`aarch64`, `x86_64`), Windows (`x86_64`), and Linux musl (`x86_64`,
+`aarch64`), generates `SHA256SUMS.txt`, and publishes a GitHub Release.
+
+- **Trigger**: push a tag matching `cache-v*` (for example, `cache-v0.1.0`) or
+  run **Actions → Release bibilili-cache → Run workflow** with the `tag` input.
+- **Optional downstream publishing**: each package-manager job runs only when
+  its repository secret is configured and skips cleanly otherwise.
+
+  | Secret | Downstream target |
+  | --- | --- |
+  | `HOMEBREW_TAP_TOKEN` | Updates `Formula/bibilili-cache.rb` in `LighghtEeloo/homebrew-tap` |
+  | `WINGET_GITHUB_TOKEN` | Submits the Windows `.zip` manifest for `LighghtEeloo.BibililiCache` |
+  | `AUR_SSH_PRIVATE_KEY` | Updates `PKGBUILD` and `.SRCINFO` for `bibilili-cache-bin` on AUR |
