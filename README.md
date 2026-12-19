@@ -21,8 +21,8 @@ sit in a dock below it.
   signed in to Bilibili.
 - The browse panel opens the selected list as a full grid with search and
   filters, and can also search Bilibili videos.
-- Like, coin, favorite, share, and watch-later actions for the current video
-  stay within reach in the dock.
+- Like, coin, favorite, share, watch-later, and optional Local Cache actions
+  for the current video stay within reach in the dock.
 - The layout follows Bilibili's light and dark themes. Extension labels are
   available in English, Simplified Chinese, and Traditional Chinese.
 - The logo button turns the layout off and restores the original page.
@@ -40,10 +40,23 @@ Playback, comments, and links remain Bilibili's own controls.
    site access for `bilibili.com` if Firefox asks.
 4. Open or refresh a Bilibili video page.
 
+## Local Cache (optional)
+
+Bibilili can pair with a local loopback companion service (`bibilili-cache`) to
+cache watch videos, subtitles, and covers locally via `yt-dlp` and `ffmpeg`:
+
+```sh
+cargo run --manifest-path bibilili-cache/Cargo.toml
+```
+
+On first start, `bibilili-cache` prints its pairing token and port (`47123` by
+default). Paste the token in **Settings → Cache** (visible in Fully fledged and
+Advanced Settings) to pair. Idle watch pages make no local-cache requests.
+
 ## Privacy
 
-Bibilili sends requests only to Bilibili and keeps its data in the browser. See
-[PRIVACY.md](PRIVACY.md).
+Bibilili sends requests only to Bilibili and, when Local Cache is used, the
+loopback `bibilili-cache` service on your machine. See [PRIVACY.md](PRIVACY.md).
 
 ## Development
 

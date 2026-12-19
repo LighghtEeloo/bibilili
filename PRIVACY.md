@@ -19,6 +19,8 @@ When the user asks for it, Bibilili changes the user's Bilibili account data thr
 
 Bibilili reads Bilibili's CSRF cookie to authorize these account changes and reads Bilibili's language markers to choose the interface language. It sets Bilibili's `theme_style` cookie to match the browser's light or dark color scheme.
 
+When the user opens Local Cache controls or runs a cache action, Bibilili's background relay sends authenticated requests to the user's local `bibilili-cache` service over loopback (`http://127.0.0.1`). These requests carry watch identities, video titles, uploader names, cache preferences, and entry or job identifiers. Idle watch pages send no cache requests, and Bibilili never reads or sends Bilibili session cookies to the cache service.
+
 ## Data stored in the browser
 
 Bibilili stores data in the browser's site storage for `www.bilibili.com`.
@@ -26,9 +28,11 @@ Bibilili stores data in the browser's site storage for `www.bilibili.com`.
 Local storage keeps:
 
 - whether the transformed layout is on or off;
-- Settings preferences and the last open Settings tab;
+- Settings preferences (including Local Cache defaults) and the last open Settings tab;
 - the comment pane width;
 - the last selected favorite folder for each Bilibili account, keyed by the account's numeric ID.
+
+Extension-local storage (`storage.local`, never synchronized across browsers) keeps the Local Cache pairing token and loopback port when configured.
 
 Session storage is scoped to one browser tab and keeps:
 
@@ -40,19 +44,19 @@ Operation history and performance recording are off by default.
 
 ## How data is used
 
-Bibilili uses Bilibili page content, Bilibili API responses, and stored data only to provide the extension's watch-page layout, video lists, browse panel, account actions, and Settings.
+Bibilili uses Bilibili page content, Bilibili API responses, and stored data only to provide the extension's watch-page layout, video lists, browse panel, account actions, optional Local Cache controls, and Settings.
 
 ## Data sharing
 
-Bibilili does not send user data to the developer, analytics services, advertising services, or any non-Bilibili server.
+Bibilili does not send user data to the developer, analytics services, advertising services, or any third-party remote server.
 
-Bibilili communicates with Bilibili APIs only for the requests described above.
+Bibilili communicates only with Bilibili APIs for the requests described above and, when the user interacts with Local Cache, with the user's loopback `http://127.0.0.1` cache service.
 
 ## Data retention
 
 Bibilili does not retain user data on developer-controlled servers.
 
-Local storage remains until the user changes it or clears site data for `www.bilibili.com`. Session storage is removed when the tab closes. Operation history also clears from Settings, and the performance trace expires after 30 minutes. Uninstalling the extension does not clear Bilibili site storage.
+Local storage remains until the user changes it or clears site data for `www.bilibili.com`. Extension-local pairing data remains until replaced or until the extension is uninstalled. Session storage is removed when the tab closes. Operation history also clears from Settings, and the performance trace expires after 30 minutes. Uninstalling the extension does not clear Bilibili site storage.
 
 ## Remote code
 

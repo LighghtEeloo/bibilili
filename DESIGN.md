@@ -21,6 +21,10 @@ defines persisted activation, feature preferences, action placement, comment
 width, navigation-origin, source-route state, and the last favorite folder per
 account. `src/content-controls.js` defines shared controls, expandable search,
 extension icon paths, and popup positioning and focus.
+`src/background.js`, `src/content-cache-client.js`, `src/content-cache.js`, and
+`src/content-cache-panel.js` implement the loopback Local Cache relay, client
+and on-demand poller, Settings tab and popup controls, and cache library
+overlay.
 `src/content-favorites.js` owns the favorite-folder picker.
 `src/content-search.js` defines site search request signing and result
 adaptation.
