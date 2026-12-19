@@ -20,10 +20,17 @@
       }
     }
   },
+  "permissions": [
+    "storage"
+  ],
   "host_permissions": [
     "https://www.bilibili.com/*",
-    "https://api.bilibili.com/*"
+    "https://api.bilibili.com/*",
+    "http://127.0.0.1/*"
   ],
+  "background": {
+    "service_worker": "src/background.js"
+  },
   "web_accessible_resources": [
     {
       "resources": [
@@ -49,6 +56,7 @@
         "src/content-state.js",
         "src/content-i18n.js",
         "src/content-storage.js",
+        "src/content-cache-client.js",
         "src/content-controls.js",
         "src/content-favorites.js",
         "src/content-search.js",
