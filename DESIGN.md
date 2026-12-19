@@ -77,7 +77,7 @@ browse panel.
 Bibilili owns the loading cover, layout root, stage, panes, video header, list dock,
 source bar, video description presentation, watch action group,
 current-video watch-later control, list rail, browse panel, video cards,
-watch-later mutation controls, Settings, More, favorite-folder, and cache
+watch-later mutation controls, Settings, More, share, favorite-folder, and cache
 popups, the cache panel, cache status controls, extension classes, and
 bookkeeping attributes.
 Bilibili owns the player, comments, source roots, links, native watch metadata,
@@ -1077,6 +1077,13 @@ archive page parameter when it identifies the visible video part. It shows the
 native share visual normally and replaces only the cloned share icon with a
 Bibilili-owned copy icon while hovered. It does not proxy Bilibili's native
 share popover.
+
+Hovering over the share button, or opening it from keyboard focus, shows a
+compact popover with a timestamped share option when the player exposes a
+current playback time. The popover follows the current whole second while open
+and uses the shared popup positioning and dismissal rules without stealing
+focus on hover. Activating the timestamped option copies the clean watch URL
+with the displayed whole-second `t` parameter and dismisses the popover.
 
 The watch-later button sits after share when the current watch URL identifies
 an addable archive. It uses the same account API mutation path as card
