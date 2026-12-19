@@ -1321,5 +1321,57 @@
   "cacheErrorInternalError": {
     "message": "缓存服务发生内部错误。",
     "description": "Error text for internal_error cache error code."
+  },
+  "cachePanelTitle": {
+    "message": "本地缓存库",
+    "description": "Heading for the local cache library overlay."
+  },
+  "cachePanelSearchLabel": {
+    "message": "按标题或视频 ID 搜索",
+    "description": "Accessible name and placeholder for the cache panel search input."
+  },
+  "cachePanelEmpty": {
+    "message": "暂无本地缓存视频。",
+    "description": "Empty state shown when the cache folder contains no media entries."
+  },
+  "cachePanelNoMatches": {
+    "message": "没有匹配的缓存视频。",
+    "description": "Empty state shown when the cache panel query matches no entries."
+  },
+  "cachePanelClearSearch": {
+    "message": "清除搜索",
+    "description": "Button clearing the cache panel search query."
+  },
+  "cachePanelRefreshButton": {
+    "message": "刷新缓存库",
+    "description": "Accessible label for the cache panel refresh button."
+  },
+  "cacheLocalFileBadge": {
+    "message": "本地文件",
+    "description": "Badge identifying an unrecognized media file in the cache folder."
+  },
+  "cacheCopyPathButton": {
+    "message": "复制路径",
+    "description": "Row action copying a cached file path to the clipboard."
+  },
+  "cachePathCopied": {
+    "message": "路径已复制",
+    "description": "Status text confirming a cached file path was copied."
+  },
+  "cacheDeleteButton": {
+    "message": "删除",
+    "description": "Row action requesting deletion of a cached entry."
+  },
+  "cacheDeleteConfirm": {
+    "message": "确定删除此缓存文件及附属文件？",
+    "description": "Inline confirmation prompt shown before deleting a cached entry."
+  },
+  "cacheCountFiltered": {
+    "message": "$1 / $2",
+    "description": "Filtered entry count in the cache panel header; $1 is visible count and $2 is total count."
+  },
+  "cacheRecacheQueued": {
+    "message": "已加入重新缓存队列。",
+    "description": "Status text confirming a re-cache job was queued from the cache panel."
   }
 }

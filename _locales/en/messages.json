@@ -1321,5 +1321,57 @@
   "cacheErrorInternalError": {
     "message": "Cache service encountered an internal error.",
     "description": "Error text for internal_error cache error code."
+  },
+  "cachePanelTitle": {
+    "message": "Cache library",
+    "description": "Heading for the local cache library overlay."
+  },
+  "cachePanelSearchLabel": {
+    "message": "Search by title or video ID",
+    "description": "Accessible name and placeholder for the cache panel search input."
+  },
+  "cachePanelEmpty": {
+    "message": "No cached videos yet.",
+    "description": "Empty state shown when the cache folder contains no media entries."
+  },
+  "cachePanelNoMatches": {
+    "message": "No matching cached videos.",
+    "description": "Empty state shown when the cache panel query matches no entries."
+  },
+  "cachePanelClearSearch": {
+    "message": "Clear search",
+    "description": "Button clearing the cache panel search query."
+  },
+  "cachePanelRefreshButton": {
+    "message": "Refresh cache library",
+    "description": "Accessible label for the cache panel refresh button."
+  },
+  "cacheLocalFileBadge": {
+    "message": "Local file",
+    "description": "Badge identifying an unrecognized media file in the cache folder."
+  },
+  "cacheCopyPathButton": {
+    "message": "Copy path",
+    "description": "Row action copying a cached file path to the clipboard."
+  },
+  "cachePathCopied": {
+    "message": "Path copied",
+    "description": "Status text confirming a cached file path was copied."
+  },
+  "cacheDeleteButton": {
+    "message": "Delete",
+    "description": "Row action requesting deletion of a cached entry."
+  },
+  "cacheDeleteConfirm": {
+    "message": "Delete cached file and companion files?",
+    "description": "Inline confirmation prompt shown before deleting a cached entry."
+  },
+  "cacheCountFiltered": {
+    "message": "$1 of $2",
+    "description": "Filtered entry count in the cache panel header; $1 is visible count and $2 is total count."
+  },
+  "cacheRecacheQueued": {
+    "message": "Re-cache queued.",
+    "description": "Status text confirming a re-cache job was queued from the cache panel."
   }
 }
