@@ -3556,6 +3556,11 @@ label.bibilili-settings-row,
   background: #fff;
 }
 
+.bibilili-settings-switch:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .bibilili-settings-section-header {
   display: flex;
   align-items: baseline;

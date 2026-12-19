@@ -62,6 +62,7 @@
     [CacheErrorCode.LOGIN_REQUIRED]: UiMessage.CACHE_ERROR_LOGIN_REQUIRED, [CacheErrorCode.DOWNLOADER_FAILED]: UiMessage.CACHE_ERROR_DOWNLOADER_FAILED,
     [CacheErrorCode.MERGE_FAILED]: UiMessage.CACHE_ERROR_MERGE_FAILED, [CacheErrorCode.ENTRY_NOT_FOUND]: UiMessage.CACHE_ERROR_ENTRY_NOT_FOUND,
     [CacheErrorCode.JOB_NOT_FOUND]: UiMessage.CACHE_ERROR_JOB_NOT_FOUND, [CacheErrorCode.FILE_ACTION_FAILED]: UiMessage.CACHE_ERROR_FILE_ACTION_FAILED,
+    [CacheErrorCode.PERMISSION_REQUIRED]: UiMessage.CACHE_ERROR_PERMISSION_REQUIRED,
     [CacheErrorCode.INTERNAL_ERROR]: UiMessage.CACHE_ERROR_INTERNAL_ERROR
   });
 
@@ -258,6 +259,7 @@
       this.listeners = new Set();
       this.retestSeq = 0;
       this.entriesSeq = 0;
+      this.enabled = options.getPreferences ? Boolean(options.getPreferences()?.features?.localCache) : true;
       this.disposed = false;
     }
 
@@ -373,10 +375,66 @@
       return scopes;
     }
 
+    /** Enables or disables Local Cache activity, halting polling when turned off. */
+    setEnabled(enabled) {
+      const next = Boolean(enabled);
+      if (this.enabled === next) return;
+      this.enabled = next;
+      if (!next) this.resetRuntimeState();
+    }
+
+    /** Clears transient state and stops polling without disposing the controller. */
+    resetRuntimeState() {
+      this.retestSeq += 1;
+      this.entriesSeq += 1;
+      this.checking = false;
+      this.openSurfaces.clear();
+      this.poller.stop();
+      this.status = null;
+      this.readiness = null;
+      this.lastError = null;
+      this.jobs = [];
+      this.entries = [];
+      this.entriesLoaded = false;
+      this.pendingEntryRefresh = false;
+      this.seenCompletedJobIds.clear();
+      this.notify();
+    }
+
+    /** Requests optional loopback host permission synchronously for the Local Cache switch. */
+    requestPermission(language) {
+      return this.client.requestPermission(language);
+    }
+
+    /** Turns Local Cache off cleanly when host permission was revoked externally. */
+    checkPermissionRevoked(response) {
+      if (this.disposed || response?.ok || response?.error?.code !== CacheErrorCode.PERMISSION_REQUIRED) {
+        return false;
+      }
+      this.enabled = false;
+      this.resetRuntimeState();
+      const preferences = this.options.getPreferences?.();
+      if (preferences?.features?.localCache && this.options.onPreferencesChange) {
+        this.options.onPreferencesChange({
+          ...preferences,
+          features: { ...preferences.features, localCache: false }
+        });
+      }
+      return true;
+    }
+
+    /** Awaits one relay action and turns Local Cache off if host permission was revoked. */
+    async runChecked(promise) {
+      const response = await promise;
+      this.checkPermissionRevoked(response);
+      return response;
+    }
+
     /** Marks a cache UI surface (`settings`, `popup`, `panel`) open or closed. */
     setSurfaceOpen(surface, isOpen) {
       if (this.disposed || !surface) return;
       if (isOpen) {
+        if (!this.enabled) return;
         const wasOpen = this.openSurfaces.has(surface);
         this.openSurfaces.add(surface);
         if (!wasOpen) void this.retest({ loadEntries: surface === "popup" || surface === "panel" });
@@ -388,17 +446,20 @@
 
     /** Checks pairing state and local service readiness on demand. */
     async retest(options = {}) {
-      if (this.disposed) return { ok: false, error: { code: CacheErrorCode.DISCONNECTED, detail: null } };
+      if (this.disposed || !this.enabled) {
+        return { ok: false, error: { code: CacheErrorCode.DISCONNECTED, detail: null } };
+      }
       const seq = ++this.retestSeq;
       this.checking = true;
       this.notify();
 
       const [pairingRes, statusRes] = await Promise.all([this.client.getPairingState(), this.client.status()]);
-      if (this.disposed || seq !== this.retestSeq) return statusRes;
+      if (this.disposed || !this.enabled || seq !== this.retestSeq) return statusRes;
       if (pairingRes?.ok && pairingRes.data) {
         this.pairing = { paired: Boolean(pairingRes.data.paired), port: Number(pairingRes.data.port) || DEFAULT_CACHE_PORT, loaded: true };
       }
       this.checking = false;
+      if (this.checkPermissionRevoked(statusRes)) return statusRes;
       if (statusRes?.ok && statusRes.data) {
         this.applyStatus(statusRes.data);
         const wantsQueue = this.openSurfaces.has("popup") || this.openSurfaces.has("panel");
@@ -438,11 +499,14 @@
 
     /** Refreshes the scanned cache folder entries from the service. */
     async refreshEntries() {
-      if (this.disposed) return { ok: false, error: { code: CacheErrorCode.DISCONNECTED, detail: null } };
+      if (this.disposed || !this.enabled) {
+        return { ok: false, error: { code: CacheErrorCode.DISCONNECTED, detail: null } };
+      }
       const seq = ++this.entriesSeq;
       const response = await this.client.entries();
-      if (this.disposed || seq !== this.entriesSeq) return response;
+      if (this.disposed || !this.enabled || seq !== this.entriesSeq) return response;
       this.pendingEntryRefresh = false;
+      if (this.checkPermissionRevoked(response)) return response;
       if (response?.ok) {
         this.entries = Array.isArray(response.data?.entries) ? response.data.entries : [];
         this.entriesLoaded = true;
@@ -453,8 +517,9 @@
 
     /** Processes one polled `/api/v1/jobs` snapshot without re-scanning already-seen completions. */
     handleJobsSnapshot(response) {
-      if (this.disposed || !response) return;
+      if (this.disposed || !this.enabled || !response) return;
       if (!response.ok) {
+        if (this.checkPermissionRevoked(response)) return;
         if (response.error?.code === CacheErrorCode.DISCONNECTED || response.error?.code === CacheErrorCode.UNAUTHORIZED) {
           this.markUnreachable(response.error);
         }
@@ -496,7 +561,7 @@
 
     /** Updates service-side configuration (`login`, `concurrency`, `cacheDir`). */
     async updateServiceConfig(patch) {
-      const response = await this.client.updateConfig(patch);
+      const response = await this.runChecked(this.client.updateConfig(patch));
       if (!this.disposed && response?.ok && response.data) {
         this.applyStatus(response.data);
         this.notify();
@@ -522,17 +587,18 @@
 
     /** Shared job-submission helper used by `startCache` and `recache`. */
     async enqueueItems(items, scope, options = {}) {
+      if (!this.enabled) return { ok: false, error: { code: CacheErrorCode.PERMISSION_REQUIRED, detail: null } };
       if (items.length === 0) return { ok: false, error: { code: CacheErrorCode.INVALID_WATCH_IDENTITY, detail: null } };
       const defaults = this.cachePreferences();
-      const response = await this.client.createJobs({
+      const response = await this.runChecked(this.client.createJobs({
         items, scope,
         quality: options.quality ?? defaults.quality,
         container: options.container ?? defaults.container,
         subtitles: typeof options.subtitles === "boolean" ? options.subtitles : defaults.subtitles,
         cover: typeof options.cover === "boolean" ? options.cover : defaults.cover,
         recache: Boolean(options.recache)
-      });
-      if (!this.disposed) {
+      }));
+      if (!this.disposed && this.enabled) {
         if (response?.ok) this.mergeJobs(response.data?.jobs);
         else if (Object.values(CacheReadiness).includes(response?.error?.code)) this.markUnreachable(response.error);
       }
@@ -554,8 +620,8 @@
     }
 
     async cancelJob(jobId) {
-      const response = await this.client.cancelJob(jobId);
-      if (!this.disposed && response?.ok) {
+      const response = await this.runChecked(this.client.cancelJob(jobId));
+      if (!this.disposed && this.enabled && response?.ok) {
         this.jobs = this.jobs.filter((job) => job.id !== jobId);
         this.poller.setHasActiveJobs(CachePoller.hasActiveJobs(this.jobs));
         this.notify();
@@ -564,18 +630,18 @@
     }
 
     async retryJob(jobId) {
-      const response = await this.client.retryJob(jobId);
-      if (!this.disposed && response?.ok && response.data?.job) this.mergeJobs([response.data.job]);
+      const response = await this.runChecked(this.client.retryJob(jobId));
+      if (!this.disposed && this.enabled && response?.ok && response.data?.job) this.mergeJobs([response.data.job]);
       return response;
     }
 
-    openEntry(entryId) { return this.client.openEntry(entryId); }
-    revealEntry(entryId) { return this.client.revealEntry(entryId); }
+    openEntry(entryId) { return this.runChecked(this.client.openEntry(entryId)); }
+    revealEntry(entryId) { return this.runChecked(this.client.revealEntry(entryId)); }
 
     /** Deletes one cached entry and updates scanned entries immediately. */
     async deleteEntry(entryId) {
-      const response = await this.client.deleteEntry(entryId);
-      if (!this.disposed && response?.ok) {
+      const response = await this.runChecked(this.client.deleteEntry(entryId));
+      if (!this.disposed && this.enabled && response?.ok) {
         this.entries = this.entries.filter((entry) => entry.id !== entryId);
         this.entriesLoaded = true;
         this.pendingEntryRefresh = false;
@@ -584,8 +650,8 @@
       return response;
     }
 
-    revealFolder() { return this.client.revealFolder(); }
-    clearTemp() { return this.client.clearTemp(); }
+    revealFolder() { return this.runChecked(this.client.revealFolder()); }
+    clearTemp() { return this.runChecked(this.client.clearTemp()); }
     openPanel() { this.options.onOpenPanel?.(); }
 
     destroy() {
@@ -928,6 +994,7 @@
 
     /** Opens the popup, seeds defaults from preferences, and checks readiness. */
     open(anchor) {
+      if (!this.controller.enabled) return;
       this.ensure();
       const defaults = this.controller.cachePreferences();
       Object.assign(this, {

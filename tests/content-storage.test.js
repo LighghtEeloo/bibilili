@@ -170,6 +170,7 @@ test("SettingsPreference normalizes, persists, and resets local cache defaults",
   assert.deepEqual(CACHE_CONCURRENCIES, [1, 2]);
 
   const defaults = SettingsPreference.defaults();
+  assert.equal(defaults.features.localCache, false);
   assert.deepEqual(defaults.cache, {
     quality: "best",
     container: "auto",
@@ -185,6 +186,9 @@ test("SettingsPreference normalizes, persists, and resets local cache defaults",
   });
   assert.deepEqual(legacy.cache, defaults.cache);
   assert.equal(legacy.features.description, false);
+  assert.equal(legacy.features.localCache, false);
+  assert.equal(SettingsPreference.normalize({ features: { localCache: true } }).features.localCache, true);
+  assert.equal(SettingsPreference.normalize({ features: { localCache: "true" } }).features.localCache, false);
 
   const customized = SettingsPreference.normalize({
     cache: {

@@ -344,6 +344,9 @@
       this.viewModeElements = new Map();
       this.statusKey = UiMessage.SETTINGS_AUTOSAVE_LABEL;
       this.button = null;
+      this.localCacheInput = null;
+      this.localCachePending = false;
+      this.destroyed = false;
     }
 
     /** Returns the stable settings launcher shared by the dock and disabled page. */
@@ -431,14 +434,19 @@
       const features = this.panels.get(SettingsTab.FEATURES);
       features.append(this.viewModeRow(), this.languageRow());
       features.append(this.text("h3", UiMessage.SETTINGS_WATCH_PAGE_LABEL));
-      for (const [key, message, hint, viewMode = SettingsViewMode.FULLY_FLEDGED] of [
+      for (const [key, message, hint, viewMode = SettingsViewMode.FULLY_FLEDGED, onToggle = null] of [
         ["description", UiMessage.SETTINGS_DESCRIPTION_LABEL, null, SettingsViewMode.CONCISE],
         ["thumbnails", UiMessage.SETTINGS_THUMBNAILS_LABEL],
         ["inPageNavigation", UiMessage.SETTINGS_IN_PAGE_NAVIGATION_LABEL,
           UiMessage.SETTINGS_IN_PAGE_NAVIGATION_HINT, SettingsViewMode.CONCISE],
         ["favoriteToSelectedFolder", UiMessage.SETTINGS_FAVORITE_FOLDER_LABEL, UiMessage.SETTINGS_FAVORITE_FOLDER_HINT],
+        ["localCache", UiMessage.LOCAL_CACHE_LABEL, UiMessage.LOCAL_CACHE_HINT,
+          SettingsViewMode.FULLY_FLEDGED, (input, checked) => this.handleLocalCacheToggle(input, checked)],
         ["operationHistory", UiMessage.OPERATION_HISTORY_LABEL, UiMessage.OPERATION_HISTORY_HINT]
-      ]) this.addPreferenceSwitch(features, "features", key, message, hint, viewMode);
+      ]) {
+        const input = this.addPreferenceSwitch(features, "features", key, message, hint, viewMode, onToggle);
+        if (key === "localCache") this.localCacheInput = input;
+      }
       const diagnostics = this.element("section", "bibilili-settings-section");
       this.viewModeElements.set(diagnostics, SettingsViewMode.ADVANCED);
       diagnostics.append(this.text("h3", UiMessage.PERFORMANCE_LABEL));
@@ -600,11 +608,58 @@
     }
 
     /** Adds one switch with the least detailed view mode that exposes it. */
-    addPreferenceSwitch(parent, group, key, message, hint = null, viewMode = SettingsViewMode.CONCISE) {
-      const { row, input } = this.switchRow(key, message, (checked) => this.change(group, key, checked), hint);
+    addPreferenceSwitch(parent, group, key, message, hint = null, viewMode = SettingsViewMode.CONCISE, onToggle = null) {
+      const { row, input } = this.switchRow(
+        key,
+        message,
+        (checked) => (onToggle ? onToggle(input, checked) : this.change(group, key, checked)),
+        hint
+      );
       this.inputs.set(input, { group, key });
       this.viewModeElements.set(row, viewMode);
       parent.append(row);
+      return input;
+    }
+
+    /**
+     * Toggles Local Cache, requesting optional loopback host permission
+     * synchronously inside the switch handler when turning on.
+     * @param {HTMLInputElement} input
+     * @param {boolean} checked
+     */
+    handleLocalCacheToggle(input, checked) {
+      if (!checked) {
+        this.change("features", "localCache", false);
+        return;
+      }
+      if (this.localCachePending) return;
+      const cacheController = this.options.cache?.controller;
+      if (!cacheController) {
+        this.change("features", "localCache", true);
+        return;
+      }
+      this.localCachePending = true;
+      input.disabled = true;
+      // Note: Request permission synchronously before any await so Chrome's
+      // one-hop content-script user gesture reaches permissions.request.
+      let pending;
+      try {
+        pending = Promise.resolve(cacheController.requestPermission(this.language));
+      } catch (_error) {
+        pending = Promise.resolve(null);
+      }
+      pending
+        .catch(() => null)
+        .then((response) => {
+          this.localCachePending = false;
+          input.disabled = false;
+          if (this.destroyed) return;
+          if (response?.ok && response.data?.granted === true) {
+            this.change("features", "localCache", true);
+          } else {
+            input.checked = Boolean(this.preferences.features.localCache);
+          }
+        });
     }
 
     /** Builds Video sources: a reset control, Shown and Hidden trays of source chips, and help. */
@@ -677,9 +732,9 @@
         SETTINGS_VIEW_MODES.findIndex(({ kind }) => kind === viewMode);
     }
 
-    /** Optional tabs follow their feature switches; Cache follows Fully fledged and Advanced views. */
+    /** Optional tabs follow their feature switches regardless of Settings view mode. */
     isTabAvailable(tab) {
-      if (tab === SettingsTab.CACHE) return this.includesViewMode(SettingsViewMode.FULLY_FLEDGED);
+      if (tab === SettingsTab.CACHE) return Boolean(this.preferences.features.localCache);
       if (tab === SettingsTab.OPERATION_HISTORY) return this.preferences.features.operationHistory;
       if (tab === SettingsTab.PERFORMANCE) return this.preferences.features.performance;
       return tab === SettingsTab.FEATURES || tab === SettingsTab.RAIL || tab === SettingsTab.ACTIONS;
@@ -783,7 +838,10 @@
       }
       if (this.languageSelect.value !== languageValue) this.languageSelect.value = languageValue;
       this.activationInput.checked = this.enabled;
-      for (const [input, { group, key }] of this.inputs) input.checked = this.preferences[group][key];
+      for (const [input, { group, key }] of this.inputs) {
+        if (input === this.localCacheInput && this.localCachePending) continue;
+        input.checked = this.preferences[group][key];
+      }
       for (const [key, button] of this.tabs) {
         button.hidden = !this.isTabAvailable(key);
         const active = key === this.tab;
@@ -813,6 +871,7 @@
 
     /** Releases panel listeners and DOM when the content runtime stops. */
     destroy() {
+      this.destroyed = true;
       this.cacheView?.destroy();
       this.panel.destroy();
       this.performanceWidget.destroy();

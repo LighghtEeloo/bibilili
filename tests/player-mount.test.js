@@ -209,6 +209,8 @@ function commentNavigationFixture(t) {
 function watchActionLoadingFixture(t) {
   const fixture = commentNavigationFixture(t);
   const { controller, layout, document, root, nativeRoot, regions } = fixture;
+  controller.preferences.features.localCache = true;
+  controller.applyFeaturePreferences();
   layout.sourceBar = document.createElement("div");
   layout.actionGroup = document.createElement("div");
   layout.moreWatchGroup = document.createElement("div");

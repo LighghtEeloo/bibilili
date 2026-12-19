@@ -50,8 +50,8 @@
   const FEATURE_DEFAULTS = Object.freeze({
     description: true, thumbnails: true, inPageNavigation: true,
     favoriteToSelectedFolder: true, refreshRailOnStart: true,
-    silentRailLoading: true, moreButton: true, operationHistory: false,
-    performance: false
+    silentRailLoading: true, moreButton: true, localCache: false,
+    operationHistory: false, performance: false
   });
   const CARD_NAVIGATION_ORIGIN_TTL_MS = 120000;
 
@@ -579,7 +579,7 @@
    * @property {string | null} language Supported UI language; null uses automatic detection.
    * @property {number} operationHistoryLimit Maximum retained operations; one of OPERATION_HISTORY_LIMITS.
    * @property {string} railOpening Closed RailOpening applied to automatically chosen routes.
-   * @property {{ description: boolean, thumbnails: boolean, inPageNavigation: boolean, favoriteToSelectedFolder: boolean, refreshRailOnStart: boolean, silentRailLoading: boolean, moreButton: boolean, operationHistory: boolean, performance: boolean }} features Optional presentations, video switching, rail continuation, recording, and action behavior.
+   * @property {{ description: boolean, thumbnails: boolean, inPageNavigation: boolean, favoriteToSelectedFolder: boolean, refreshRailOnStart: boolean, silentRailLoading: boolean, moreButton: boolean, localCache: boolean, operationHistory: boolean, performance: boolean }} features Optional presentations, video switching, rail continuation, local cache, recording, and action behavior.
    * @property {Record<string, boolean>} sources Enabled source kinds.
    * @property {string[]} sourceOrder Every source kind once, in source bar and default-route order.
    * @property {Record<string, boolean>} pinnedActions True places an action on the bar; false uses More.

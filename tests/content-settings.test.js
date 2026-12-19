@@ -68,7 +68,7 @@ test("settings enable features, sources, and pins while recording defaults off",
   for (const group of [defaults.sources, defaults.pinnedActions]) {
     assert.ok(Object.values(group).every((value) => value === true));
   }
-  assert.deepEqual(defaults.features, { description: true, thumbnails: true, inPageNavigation: true, favoriteToSelectedFolder: true, refreshRailOnStart: true, silentRailLoading: true, moreButton: true, operationHistory: false, performance: false });
+  assert.deepEqual(defaults.features, { description: true, thumbnails: true, inPageNavigation: true, favoriteToSelectedFolder: true, refreshRailOnStart: true, silentRailLoading: true, moreButton: true, localCache: false, operationHistory: false, performance: false });
   const value = SettingsPreference.normalize({
     features: { description: false, thumbnails: "false", inPageNavigation: "false", unknown: true },
     sources: { collection: false, history: 0 }, pinnedActions: { like: false, unknown: true }
@@ -145,18 +145,18 @@ test("view modes reveal settings progressively while retaining feature values an
   assert.equal(isSettingsControlVisible(view, view.activationInput), true);
 
   const saved = { ...controller.preferences,
-    features: { ...controller.preferences.features, thumbnails: false, operationHistory: true, performance: true },
+    features: { ...controller.preferences.features, thumbnails: false, localCache: true, operationHistory: true, performance: true },
     sources: { ...controller.preferences.sources, history: false },
     pinnedActions: { ...controller.preferences.pinnedActions, like: false } };
   controller.setPreferences(saved);
   const reconciles = controller.scheduleReconcile.mock.callCount();
   const refreshes = controller.refreshAccountSources.mock.callCount();
-  const fullInputs = ["description", "thumbnails", "inPageNavigation", "favoriteToSelectedFolder", "operationHistory"];
+  const fullInputs = ["description", "thumbnails", "inPageNavigation", "favoriteToSelectedFolder", "localCache", "operationHistory"];
   select.focus();
   for (const [viewMode, expectedInputs, expectedTabs] of [
     [SettingsViewMode.FULLY_FLEDGED, fullInputs, ["features", "rail", "actions", "cache", "operation_history", "performance"]],
     [SettingsViewMode.ADVANCED, [...fullInputs, "performance"], ["features", "rail", "actions", "cache", "operation_history", "performance"]],
-    [SettingsViewMode.CONCISE, ["description", "inPageNavigation"], ["features", "rail", "actions", "operation_history", "performance"]]
+    [SettingsViewMode.CONCISE, ["description", "inPageNavigation"], ["features", "rail", "actions", "cache", "operation_history", "performance"]]
   ]) {
     select.value = viewMode;
     select.dispatch("change");
@@ -196,7 +196,7 @@ test("view mode changes preserve other tabs, focus, keyboard navigation, and sav
       assert.equal(isSettingsControlVisible(view, control), true);
       assert.equal(isSettingsControlVisible(view, view.viewModeSelect), false);
       for (const [key, button] of view.tabs) {
-        assert.equal(button.hidden, key === "cache" && viewMode === SettingsViewMode.CONCISE);
+        assert.equal(button.hidden, key === "cache");
       }
     }
   }
@@ -289,22 +289,21 @@ test("performance toggles recording without reconciliation and snapshots refresh
   assert.equal(view.panels.get("performance").hidden, true);
 });
 
-test("unavailable Performance tabs are skipped by keyboard navigation and saved selection", (t) => {
+test("unavailable optional tabs are skipped by keyboard navigation and saved selection", (t) => {
   const { view, controller, document } = settingsFixture(t, { viewMode: SettingsViewMode.FULLY_FLEDGED });
   view.ensure();
   view.selectTab("actions");
   const key = (value) => view.tabs.get(view.tab).dispatch("keydown", { key: value, preventDefault() {} });
   key("ArrowRight");
-  assert.equal(view.tab, "cache");
-  key("ArrowRight");
   assert.equal(view.tab, "features");
   key("ArrowLeft");
-  assert.equal(view.tab, "cache");
+  assert.equal(view.tab, "actions");
   key("Home");
   key("End");
-  assert.equal(view.tab, "cache");
+  assert.equal(view.tab, "actions");
+  view.selectTab("cache");
   view.selectTab("performance");
-  assert.equal(view.tab, "cache");
+  assert.equal(view.tab, "actions");
   assert.equal(view.performanceView.status, undefined);
 
   global.__bibililiStorageState.SettingsTabPreference.write("performance");
@@ -313,6 +312,7 @@ test("unavailable Performance tabs are skipped by keyboard navigation and saved 
   restored.ensure();
   restored.render();
   assert.equal(restored.tab, "features");
+  assert.equal(restored.tabs.get("cache").hidden, true);
   assert.equal(restored.tabs.get("performance").hidden, true);
   assert.equal(global.__bibililiStorageState.SettingsTabPreference.read(), "features");
 });
@@ -335,7 +335,11 @@ test("a recording change from another tab moves focus out of hidden statistics a
 });
 
 test("available settings tabs support roving keyboard focus and persisted selection", (t) => {
-  const { view, document } = settingsFixture(t, { performance: true, viewMode: SettingsViewMode.ADVANCED });
+  const { view, controller, document } = settingsFixture(t, { performance: true, viewMode: SettingsViewMode.ADVANCED });
+  controller.setPreferences({
+    ...controller.preferences,
+    features: { ...controller.preferences.features, localCache: true }
+  });
   view.ensure();
   view.selectTab("features");
   const key = (value) => view.tabs.get(view.tab).dispatch("keydown", { key: value, preventDefault() {} });

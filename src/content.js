@@ -12608,11 +12608,12 @@
     }
 
     /**
-     * Returns the extension-owned cache action for every playable watch route.
+     * Returns the extension-owned cache action for playable watch routes when Local Cache is enabled.
      *
      * @returns {WatchAction | null}
      */
     currentCacheAction() {
+      if (!this.preferences?.features?.localCache) return null;
       const target = CacheTarget.fromUrl(window.location.href);
       if (!target) return null;
       return {
@@ -12916,7 +12917,7 @@
 
     /** Opens the local cache library overlay above the layout root. */
     openCachePanel() {
-      if (!this.root || !this.cacheController) return false;
+      if (!this.root || !this.cacheController || !this.preferences?.features?.localCache) return false;
       if (!this.cachePanel) this.cachePanel = this.createCachePanel();
       this.closeExtensionPopups();
       this.browsePanel?.close(false);
@@ -12926,6 +12927,7 @@
 
     /** Toggles the nonmodal cache popup above its active launcher. */
     toggleCachePopup() {
+      if (!this.preferences?.features?.localCache) return;
       const anchor = this.cacheAnchor();
       if (!anchor || !this.cachePopupView) return;
       this.cachePopupView.toggle(anchor);
@@ -17082,15 +17084,16 @@
       const runtimeChanged = previous.language !== this.preferences.language ||
         ["features", "sources", "pinnedActions"].some((group) =>
           Object.keys(this.preferences[group]).some((key) =>
-            !(group === "features" && (key === "performance" || key === "operationHistory" || key === "inPageNavigation" ||
-              key === "refreshRailOnStart" || key === "silentRailLoading")) &&
+            !(group === "features" && (key === "performance" || key === "operationHistory" || key === "localCache" ||
+              key === "inPageNavigation" || key === "refreshRailOnStart" || key === "silentRailLoading")) &&
             previous[group][key] !== this.preferences[group][key]));
       /*
-       * Note: Silent rail loading and source order change only the dock
-       * presentation; they reconcile without refreshing loaded account lists.
+       * Note: Silent rail loading, localCache, and source order change only the
+       * dock presentation; they reconcile without refreshing loaded account lists.
        */
       const railPresentationChanged =
         previous.features.silentRailLoading !== this.preferences.features.silentRailLoading ||
+        previous.features.localCache !== this.preferences.features.localCache ||
         previous.sourceOrder.some((kind, index) => kind !== this.preferences.sourceOrder[index]);
       const saved = !persist || SettingsPreference.write(this.preferences);
       this.applyFeaturePreferences();
@@ -17107,6 +17110,11 @@
 
     /** Shares one preference snapshot with layout and demand-driven stores. */
     applyFeaturePreferences() {
+      this.cacheController.setEnabled(this.preferences.features.localCache);
+      if (!this.preferences.features.localCache) {
+        this.cachePopupView.close();
+        this.layout.cachePanel?.close(false);
+      }
       this.operationHistory.setEnabled(this.preferences.features.operationHistory);
       this.operationHistory.setLimit(this.preferences.operationHistoryLimit);
       this.performance.setState(this.enabled, this.document.hidden);
@@ -17338,6 +17346,7 @@
 
     /** Opens the full Cache Panel overlay, or a registered override when present. */
     openCachePanel() {
+      if (!this.preferences.features.localCache) return false;
       if (this.onOpenCachePanel) {
         this.layout.closeExtensionPopups();
         return Boolean(this.onOpenCachePanel());

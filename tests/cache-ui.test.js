@@ -42,6 +42,7 @@ function readyStatus(overrides = {}) {
 async function cacheUiFixture(t, {
   href = WATCH_HREF,
   viewMode = SettingsViewMode.FULLY_FLEDGED,
+  localCache = true,
   responder = null,
   partsItems = [],
   collectionItems = []
@@ -69,10 +70,13 @@ async function cacheUiFixture(t, {
 
   const prefs = SettingsPreference.defaults();
   prefs.viewMode = viewMode;
+  prefs.features.localCache = localCache;
   SettingsPreference.write(prefs);
 
   const sent = [];
   const defaultResponder = async (message) => {
+    if (message.op === "hasPermission") return { ok: true, data: { granted: true } };
+    if (message.op === "requestPermission") return { ok: true, data: { granted: true } };
     if (message.op === "getPairingState") return { ok: true, data: { paired: true, port: 47123 } };
     if (message.op === "setPairing") {
       return { ok: true, data: { paired: Boolean(message.payload?.token ?? true), port: message.payload?.port ?? 47123 } };
@@ -200,63 +204,183 @@ test("manifest loads content-cache.js right after content-controls.js and before
   assert.ok(cacheIndex < settingsIndex);
 });
 
-test("idle watch page triggers zero cache requests across renders, preferences, and Features settings", async (t) => {
-  const { controller, settingsView, layout, anchor, sent, timers } = await cacheUiFixture(t, {
-    viewMode: SettingsViewMode.CONCISE
+test("localCache defaults off: Cache tab and dock action stay absent with zero cache requests", async (t) => {
+  const { controller, cachePopup, settingsView, layout, anchor, sent, timers } = await cacheUiFixture(t, {
+    viewMode: SettingsViewMode.CONCISE,
+    localCache: false
   });
+
+  assert.equal(SettingsPreference.defaults().features.localCache, false);
+  assert.equal(controller.preferences.features.localCache, false);
+  assert.equal(layout.actionButtons.get(WatchActionKind.CACHE), undefined);
 
   layout.renderWatchActionGroup(layout.currentActions, anchor);
   layout.syncCacheActionButton();
+  layout.toggleCachePopup();
+  assert.equal(cachePopup.isOpen, false);
+  assert.equal(controller.openCachePanel(), false);
   controller.setPreferences({
     ...controller.preferences,
     features: { ...controller.preferences.features, thumbnails: false }
   });
-  // Opening Settings on the Features tab must still make zero cache requests.
+  // Opening Settings on the Features tab must still make zero cache requests and retain Action bar row.
   settingsView.toggle(anchor);
   await flushAsync();
   assert.equal(sent.length, 0);
   assert.equal(timers.size, 0);
   assert.equal(settingsView.tabs.get(SettingsTab.CACHE).hidden, true);
   assert.equal(settingsView.cacheView.root, null);
+  assert.ok(settingsView.actions.has(WatchActionKind.CACHE), "Action bar retains Cache placement row");
 });
 
-test("Settings Cache tab hides in Concise, appears in Fully fledged and Advanced, and falls back with focus on hide", async (t) => {
-  const { controller, settingsView, document, anchor, sent } = await cacheUiFixture(t, {
-    viewMode: SettingsViewMode.CONCISE
+test("Local cache switch requests permission synchronously on enable, reverts on denial, and cleans up on disable", async (t) => {
+  let resolvePermission = null;
+  let requestCalls = 0;
+  const { controller, cacheController, cachePopup, settingsView, layout, document, anchor, sent, timers } = await cacheUiFixture(t, {
+    viewMode: SettingsViewMode.FULLY_FLEDGED,
+    localCache: false,
+    responder: (message) => {
+      if (message.op === "requestPermission") {
+        requestCalls += 1;
+        return new Promise((resolve) => { resolvePermission = resolve; });
+      }
+      if (message.op === "request" && message.payload.path === "/api/v1/jobs") {
+        return {
+          ok: true,
+          data: {
+            jobs: [{
+              id: "job-active",
+              watchId: "BV1xx411c7mD",
+              page: 1,
+              title: "Active Video",
+              scope: CacheScope.CURRENT_PART,
+              requestedQuality: CacheQuality.BEST,
+              state: CacheJobState.DOWNLOADING,
+              progress: 25
+            }]
+          }
+        };
+      }
+      return undefined;
+    }
   });
+  t.mock.method(cachePopup.panel, "position", () => {});
+  t.mock.method(settingsView.panel, "position", () => {});
 
   settingsView.toggle(anchor);
+  const toggle = settingsView.localCacheInput;
+  assert.ok(toggle, "Local cache switch exists in Features");
+  assert.equal(toggle.checked, false);
   assert.equal(settingsView.tabs.get(SettingsTab.CACHE).hidden, true);
 
-  // Switch to Fully fledged -> Cache tab appears between Actions and Operation history.
-  controller.setPreferences({ ...controller.preferences, viewMode: SettingsViewMode.FULLY_FLEDGED });
+  // Turning ON invokes requestPermission synchronously inside the change event and disables switch while pending.
+  toggle.checked = true;
+  toggle.dispatch("change");
+  assert.equal(requestCalls, 1, "requestPermission must be sent synchronously before any await");
+  assert.equal(toggle.disabled, true);
+  assert.equal(controller.preferences.features.localCache, false);
+  settingsView.render();
+  assert.equal(toggle.checked, true, "intervening render preserves pending checked visual state");
+
+  // Denied permission reverts switch cleanly and leaves Cache tab and dock action hidden.
+  resolvePermission({ ok: true, data: { granted: false } });
+  await flushAsync();
+  assert.equal(toggle.disabled, false);
+  assert.equal(toggle.checked, false);
+  assert.equal(controller.preferences.features.localCache, false);
+  assert.equal(settingsView.tabs.get(SettingsTab.CACHE).hidden, true);
+  assert.equal(layout.actionButtons.get(WatchActionKind.CACHE), undefined);
+  assert.equal(sent.filter((m) => m.op === "request").length, 0);
+
+  // Granted permission persists localCache: true, reveals Cache tab between Actions and History, and mounts dock button.
+  toggle.checked = true;
+  toggle.dispatch("change");
+  assert.equal(requestCalls, 2);
+  resolvePermission({ ok: true, data: { granted: true } });
+  await flushAsync();
+  assert.equal(toggle.disabled, false);
+  assert.equal(toggle.checked, true);
+  assert.equal(controller.preferences.features.localCache, true);
+  assert.equal(SettingsPreference.read().features.localCache, true);
   assert.equal(settingsView.tabs.get(SettingsTab.CACHE).hidden, false);
   const tabKeys = [...settingsView.tabs.keys()];
   assert.equal(tabKeys.indexOf(SettingsTab.CACHE), tabKeys.indexOf(SettingsTab.ACTIONS) + 1);
   assert.equal(tabKeys.indexOf(SettingsTab.OPERATION_HISTORY), tabKeys.indexOf(SettingsTab.CACHE) + 1);
 
-  // Selecting Cache tab mounts CacheSettingsView and triggers readiness check.
-  settingsView.selectTab(SettingsTab.CACHE);
-  await flushAsync();
-  assert.ok(settingsView.cacheView.root);
-  assert.equal(settingsView.cacheView.active, true);
-  assert.ok(sent.some((msg) => msg.op === "getPairingState"));
-  assert.ok(sent.some((msg) => msg.op === "request" && msg.payload.path === "/api/v1/status"));
+  layout.renderWatchActionGroup(layout.currentActions, anchor);
+  assert.ok(layout.actionButtons.get(WatchActionKind.CACHE), "dock cache button mounts once enabled");
 
-  // Advanced keeps Cache tab visible and selected.
-  controller.setPreferences({ ...controller.preferences, viewMode: SettingsViewMode.ADVANCED });
-  assert.equal(settingsView.tab, SettingsTab.CACHE);
+  // Switching to Concise keeps Cache tab available while localCache is enabled.
+  controller.setPreferences({ ...controller.preferences, viewMode: SettingsViewMode.CONCISE });
   assert.equal(settingsView.tabs.get(SettingsTab.CACHE).hidden, false);
 
-  // Focus inside Cache panel, then switch to Concise -> falls back to Features, moves focus, deactivates surface.
+  // Open Cache Popup to start active polling, then open Settings on Cache tab and focus inside it.
+  layout.actionButtons.get(WatchActionKind.CACHE).dispatch("click");
+  await flushAsync();
+  assert.equal(cachePopup.isOpen, true);
+  assert.ok(timers.size > 0, "active job armed poller");
+
+  settingsView.toggle(anchor);
+  settingsView.selectTab(SettingsTab.CACHE);
+  await flushAsync();
+  assert.equal(settingsView.cacheView.active, true);
   settingsView.cacheView.retestButton.focus();
   assert.equal(document.activeElement, settingsView.cacheView.retestButton);
-  controller.setPreferences({ ...controller.preferences, viewMode: SettingsViewMode.CONCISE });
+
+  // Turning OFF immediately hides Cache tab (returning to Features + focus), removes dock button, closes popup, stops polling.
+  const callsBeforeDisable = requestCalls;
+  toggle.checked = false;
+  toggle.dispatch("change");
+  assert.equal(requestCalls, callsBeforeDisable, "disabling must not prompt for permission");
+  assert.equal(controller.preferences.features.localCache, false);
   assert.equal(settingsView.tab, SettingsTab.FEATURES);
   assert.equal(SettingsTabPreference.read(), SettingsTab.FEATURES);
   assert.equal(settingsView.tabs.get(SettingsTab.CACHE).hidden, true);
   assert.equal(document.activeElement, settingsView.tabs.get(SettingsTab.FEATURES));
   assert.equal(settingsView.cacheView.active, false);
+  assert.equal(cachePopup.isOpen, false);
+  assert.equal(timers.size, 0, "disabling Local cache halts polling immediately");
+  assert.equal(cacheController.jobs.length, 0);
+
+  layout.renderWatchActionGroup(layout.currentActions, anchor);
+  assert.equal(layout.actionButtons.get(WatchActionKind.CACHE), undefined, "dock cache button is removed when off");
+});
+
+test("external permission revocation turns localCache off cleanly on retest and hides Cache surfaces", async (t) => {
+  let revoked = false;
+  const { controller, cachePopup, settingsView, layout, anchor, timers } = await cacheUiFixture(t, {
+    viewMode: SettingsViewMode.FULLY_FLEDGED,
+    localCache: true,
+    responder: async (message) => {
+      if (revoked && message.op === "request") {
+        return { ok: false, error: { code: CacheErrorCode.PERMISSION_REQUIRED, detail: null } };
+      }
+      return undefined;
+    }
+  });
+  t.mock.method(cachePopup.panel, "position", () => {});
+  t.mock.method(settingsView.panel, "position", () => {});
+
+  settingsView.toggle(anchor);
+  settingsView.selectTab(SettingsTab.CACHE);
+  await flushAsync();
+  assert.equal(settingsView.tab, SettingsTab.CACHE);
+  assert.equal(controller.preferences.features.localCache, true);
+
+  // Simulate external permission revocation in browser settings, then retest.
+  revoked = true;
+  settingsView.cacheView.retestButton.dispatch("click");
+  await flushAsync();
+
+  assert.equal(controller.preferences.features.localCache, false);
+  assert.equal(SettingsPreference.read().features.localCache, false);
+  assert.equal(settingsView.tab, SettingsTab.FEATURES);
+  assert.equal(settingsView.tabs.get(SettingsTab.CACHE).hidden, true);
+  assert.equal(settingsView.localCacheInput.checked, false);
+  assert.equal(settingsView.cacheView.active, false);
+  assert.equal(timers.size, 0);
+  layout.renderWatchActionGroup(layout.currentActions, anchor);
+  assert.equal(layout.actionButtons.get(WatchActionKind.CACHE), undefined);
 });
 
 test("CacheSettingsView renders readiness remedies, pairing without leaking tokens, login errors, tools, defaults, and folder actions", async (t) => {

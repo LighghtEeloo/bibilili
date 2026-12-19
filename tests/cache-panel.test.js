@@ -158,7 +158,9 @@ async function cachePanelFixture(t, { entries = sampleEntries(), responder = nul
   global.addEventListener = () => {};
   global.removeEventListener = () => {};
   global.ResizeObserver = class { observe() {} disconnect() {} };
-  SettingsPreference.write(SettingsPreference.defaults());
+  const prefs = SettingsPreference.defaults();
+  prefs.features.localCache = true;
+  SettingsPreference.write(prefs);
 
   const sent = [];
   const copied = [];
@@ -299,7 +301,7 @@ test("pure CachePanel helpers format bytes, sort newest first, and match normali
 });
 
 test("opening from Cache Popup closes popup, loads entries newest first, and closing/disabling returns to idle zero requests", async (t) => {
-  const { layout, cacheController, cachePopup, cachePanel, sent, timers } = await cachePanelFixture(t);
+  const { controller, layout, cacheController, cachePopup, cachePanel, sent, timers } = await cachePanelFixture(t);
 
   // Idle mounted watch page makes zero cache requests and panel stays closed & inert.
   assert.equal(sent.length, 0);
@@ -373,6 +375,21 @@ test("opening from Cache Popup closes popup, loads entries newest first, and clo
   const countAfterClose = sent.length;
   await flushAsync();
   assert.equal(sent.length, countAfterClose);
+
+  // Turning Local Cache off closes an open CachePanel and prevents reopening.
+  layout.openCachePanel();
+  await flushAsync();
+  assert.equal(cachePanel.isOpen, true);
+  controller.setPreferences({
+    ...controller.preferences,
+    features: { ...controller.preferences.features, localCache: false }
+  });
+  assert.equal(cachePanel.isOpen, false);
+  assert.equal(layout.openCachePanel(), false);
+  controller.setPreferences({
+    ...controller.preferences,
+    features: { ...controller.preferences.features, localCache: true }
+  });
 
   // Reopening and then disabling/destroying layout cleanly closes & removes panel and stays usable on re-enable.
   layout.openCachePanel();
