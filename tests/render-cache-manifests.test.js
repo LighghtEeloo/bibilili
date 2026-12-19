@@ -180,6 +180,7 @@ test('escaping and validation reject invalid tags, checksums, and control charac
   assert.equal(escapeRubyString('a"b\\c#{d}'), 'a\\"b\\\\c\\#{d}');
   assert.equal(formatYamlScalar('MIT'), 'MIT');
   assert.equal(formatYamlScalar('MIT: Custom'), '"MIT: Custom"');
+  assert.equal(formatYamlScalar('MIT:'), '"MIT:"');
   assert.equal(formatYamlScalar('true'), '"true"');
   assert.equal(escapeShellSingleQuoted("foo'bar"), "'foo'\\''bar'");
 

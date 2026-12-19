@@ -218,6 +218,7 @@ export function formatYamlScalar(value) {
     YAML_KEYWORD_RE.test(value) ||
     YAML_NUMBER_RE.test(value) ||
     value.includes(': ') ||
+    value.endsWith(':') ||
     value.includes(' #') ||
     value.includes('"') ||
     value.includes("'") ||
