@@ -160,15 +160,6 @@ publishes a GitHub Release, and renders all package-manager manifests with
   AUR files as the `bibilili-cache-manifests-<version>` workflow artifact so
   you can inspect them before configuring publishing secrets.
 
-### License prerequisite
-
-Before publishing `bibilili-cache` publicly to Homebrew, Winget, or AUR, add a
-repository `LICENSE` file and set `license = "<SPDX>"` under `[package]` in
-`bibilili-cache/Cargo.toml`. Until `license` is set in `Cargo.toml`, the
-manifest renderer omits `license` from the Homebrew formula, writes
-`License: Proprietary` in Winget manifests, and writes `license=('custom')` in
-AUR metadata.
-
 ### Platform publishing setup
 
 Each downstream publish job checks for its repository secret and skips cleanly

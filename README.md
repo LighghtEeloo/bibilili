@@ -80,3 +80,7 @@ loopback `bibilili-cache` service on your machine. See [PRIVACY.md](PRIVACY.md).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks, packaging, and store
 releases, and [DESIGN.md](DESIGN.md) for the product and architecture design.
+
+## License
+
+Released under the MIT License. See [LICENSE](LICENSE).
