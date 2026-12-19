@@ -159,13 +159,13 @@ jobs:
 
       - uses: actions/upload-artifact@v6
         with:
-          name: bibilili-cache-${{ matrix.target }}
+          name: bibilili-cache-archive-${{ matrix.target }}
           path: dist/bibilili-cache-*
           if-no-files-found: error
 
   release:
     needs: [prepare, build]
-    if: always() && needs.prepare.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    if: "!cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped')"
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -182,7 +182,7 @@ jobs:
         if: needs.prepare.outputs.target == 'all' || needs.prepare.outputs.target == 'release-only'
         uses: actions/download-artifact@v7
         with:
-          pattern: bibilili-cache-*
+          pattern: bibilili-cache-archive-*
           path: dist
           merge-multiple: true
 
@@ -383,12 +383,11 @@ jobs:
           git commit -m "$PR_TITLE"
           git push --force origin "$BRANCH"
 
-          EXISTING_PR="$(gh pr list \
-            --repo "$UPSTREAM_REPO" \
-            --head "${OWNER}:${BRANCH}" \
-            --state open \
-            --json url \
-            --jq '.[0].url // empty')"
+          EXISTING_PR="$(gh api \
+            -X GET "repos/${UPSTREAM_REPO}/pulls" \
+            -f state=open \
+            -f head="${OWNER}:${BRANCH}" \
+            --jq '.[0].html_url // empty')"
 
           if [[ -n "$EXISTING_PR" ]]; then
             echo "Updated existing Winget PR: ${EXISTING_PR}"
