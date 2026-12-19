@@ -59,8 +59,8 @@ Install `bibilili-cache` using any of the following options:
   `bibilili-cache uninstall` to inspect, print the pairing token, or remove the
   service while keeping your cached videos and data directory.
 - **Homebrew**: `brew install LighghtEeloo/tap/bibilili-cache && brew services start bibilili-cache`
-- **Nix**: `nix run github:LighghtEeloo/bibilili` (bundles `yt-dlp` and `ffmpeg` on `PATH`)
-- **AUR (Arch Linux)**: install `bibilili-cache-bin` with your AUR helper
+- **Nix**: `nix run github:LighghtEeloo/bibilili` (bundles `yt-dlp` and `ffmpeg` on `PATH`), or import `homeManagerModules.default` and set `services.bibilili-cache.enable = true`
+- **AUR (Arch Linux)**: install `bibilili-cache-bin` with your AUR helper, then run `systemctl --user enable --now bibilili-cache`
 - **Winget (Windows)**: `winget install LighghtEeloo.BibililiCache`
 - **From source**: `cargo run --manifest-path bibilili-cache/Cargo.toml`
 

@@ -143,17 +143,57 @@ submission or overwrite a draft without verifying its version.
 
 ## Local Cache service releases
 
-`.github/workflows/release-cache.yml` builds prebuilt `bibilili-cache` binaries
-for macOS (`aarch64`, `x86_64`), Windows (`x86_64`), and Linux musl (`x86_64`,
-`aarch64`), generates `SHA256SUMS.txt`, and publishes a GitHub Release.
+`.github/workflows/release-cache.yml` builds compact static `bibilili-cache`
+binaries for macOS (`aarch64`, `x86_64`), Windows (`x86_64`), and Linux musl
+(`x86_64`, `aarch64` on native ARM runners), generates `SHA256SUMS.txt`,
+publishes a GitHub Release, and renders all package-manager manifests with
+`scripts/render-cache-manifests.mjs`.
 
-- **Trigger**: push a tag matching `cache-v*` (for example, `cache-v0.1.0`) or
-  run **Actions → Release bibilili-cache → Run workflow** with the `tag` input.
-- **Optional downstream publishing**: each package-manager job runs only when
-  its repository secret is configured and skips cleanly otherwise.
+- **Version matching**: the release tag (`cache-vX.Y.Z`) must match
+  `package.version` in `bibilili-cache/Cargo.toml`.
+- **Triggers**: push a tag matching `cache-v*` (for example, `cache-v0.1.0`),
+  or run **Actions → Release bibilili-cache → Run workflow** with `tag` and
+  `target` (`all`, `release-only`, `homebrew`, `winget`, or `aur`). Running a
+  single downstream target reuses `SHA256SUMS.txt` from the existing GitHub
+  Release without rebuilding or replacing release binaries.
+- **Manifest preview**: every run uploads the rendered Homebrew, Winget, and
+  AUR files as the `bibilili-cache-manifests-<version>` workflow artifact so
+  you can inspect them before configuring publishing secrets.
 
-  | Secret | Downstream target |
-  | --- | --- |
-  | `HOMEBREW_TAP_TOKEN` | Updates `Formula/bibilili-cache.rb` in `LighghtEeloo/homebrew-tap` |
-  | `WINGET_GITHUB_TOKEN` | Submits the Windows `.zip` manifest for `LighghtEeloo.BibililiCache` |
-  | `AUR_SSH_PRIVATE_KEY` | Updates `PKGBUILD` and `.SRCINFO` for `bibilili-cache-bin` on AUR |
+### License prerequisite
+
+Before publishing `bibilili-cache` publicly to Homebrew, Winget, or AUR, add a
+repository `LICENSE` file and set `license = "<SPDX>"` under `[package]` in
+`bibilili-cache/Cargo.toml`. Until `license` is set in `Cargo.toml`, the
+manifest renderer omits `license` from the Homebrew formula, writes
+`License: Proprietary` in Winget manifests, and writes `license=('custom')` in
+AUR metadata.
+
+### Platform publishing setup
+
+Each downstream publish job checks for its repository secret and skips cleanly
+when unset.
+
+| Secret | Downstream target | Required permissions |
+| --- | --- | --- |
+| `HOMEBREW_TAP_TOKEN` | `LighghtEeloo/homebrew-tap` (`Formula/bibilili-cache.rb`) | Fine-grained PAT scoped to `LighghtEeloo/homebrew-tap` with **Contents: Read and write** |
+| `WINGET_GITHUB_TOKEN` | `microsoft/winget-pkgs` (`LighghtEeloo.BibililiCache`) | Classic PAT with `public_repo` scope (required to fork/sync and open PRs on `microsoft/winget-pkgs`) |
+| `AUR_SSH_PRIVATE_KEY` | `aur.archlinux.org/bibilili-cache-bin.git` (`PKGBUILD`, `.SRCINFO`, `bibilili-cache.service`) | ED25519 SSH private key whose public key is registered on the AUR maintainer account |
+
+Setup checklist per platform:
+
+1. **Homebrew Tap**: create a public `LighghtEeloo/homebrew-tap` repository
+   with an initial default branch, generate a fine-grained PAT limited to that
+   repository with **Contents: Read and write**, and store it as
+   `HOMEBREW_TAP_TOKEN`.
+2. **Winget**: create a classic PAT with `public_repo` scope and store it as
+   `WINGET_GITHUB_TOKEN`. The workflow forks or syncs `microsoft/winget-pkgs`
+   under the token owner's account, pushes `bibilili-cache-<version>`, and opens
+   or updates the pull request for both the initial submission and later
+   updates.
+3. **Arch AUR**: register an account on [aur.archlinux.org](https://aur.archlinux.org/),
+   generate a dedicated ED25519 key pair, add the public key to the AUR account
+   profile, and store the private key as `AUR_SSH_PRIVATE_KEY`.
+4. **Nix Flake**: no secret or push step is required. Users consume `flake.nix`
+   directly from this repository via `packages.default`, `apps.default`,
+   `overlays.default`, and `homeManagerModules.default`.
