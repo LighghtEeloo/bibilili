@@ -80,12 +80,17 @@ jobs:
           fi
 
       - name: Add Rust target
-        run: rustup target add ${{ matrix.target }}
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: rustup target add "$TARGET"
 
       - name: Build bibilili-cache
+        shell: bash
         env:
+          TARGET: ${{ matrix.target }}
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-gnu-gcc
-        run: cargo build --release --locked --manifest-path bibilili-cache/Cargo.toml --target ${{ matrix.target }}
+        run: cargo build --release --locked --manifest-path bibilili-cache/Cargo.toml --target "$TARGET"
 
       - name: Archive Unix binary
         if: runner.os != 'Windows'
@@ -275,6 +280,7 @@ jobs:
         with:
           identifier: LighghtEeloo.BibililiCache
           version: ${{ needs.prepare.outputs.version }}
+          release-tag: ${{ needs.prepare.outputs.tag }}
           installers-regex: '\.zip$'
           token: ${{ secrets.WINGET_GITHUB_TOKEN }}
 
