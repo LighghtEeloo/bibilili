@@ -145,7 +145,7 @@ pub fn default_data_dir() -> PathBuf {
     PathBuf::from(".bibilili-cache")
 }
 
-fn home_dir() -> Option<PathBuf> {
+pub(crate) fn home_dir() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     {
         std::env::var_os("USERPROFILE").map(PathBuf::from)

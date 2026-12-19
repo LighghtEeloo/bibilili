@@ -4,6 +4,7 @@ pub mod entries;
 pub mod http;
 pub mod model;
 pub mod queue;
+pub mod service;
 pub mod storage;
 
 use crate::config::{
