@@ -16,8 +16,8 @@
   const DEFAULT_OPERATION_HISTORY_LIMIT = 100;
   /** Closed settings tabs shared by the view and its persisted navigation state. */
   const SettingsTab = Object.freeze({
-    FEATURES: "features", RAIL: "rail", ACTIONS: "actions", OPERATION_HISTORY: "operation_history",
-    PERFORMANCE: "performance"
+    FEATURES: "features", RAIL: "rail", ACTIONS: "actions", CACHE: "cache",
+    OPERATION_HISTORY: "operation_history", PERFORMANCE: "performance"
   });
   /** Closed settings view modes, independent of feature values. */
   const SettingsViewMode = Object.freeze({
@@ -29,6 +29,23 @@
    */
   const RailOpening = Object.freeze({
     ALWAYS: "always", CONTEXTUAL: "contextual", NEVER: "never"
+  });
+  /** Closed default cache quality ceilings matching the local cache service. */
+  const CacheQuality = Object.freeze({
+    BEST: "best", P1080: "1080p", P720: "720p", P480: "480p", AUDIO: "audio"
+  });
+  /** Closed cache container preferences matching the local cache service. */
+  const CacheContainer = Object.freeze({
+    AUTO: "auto", MP4: "mp4", MKV: "mkv"
+  });
+  /** Supported local cache concurrency limits. */
+  const CACHE_CONCURRENCIES = Object.freeze([1, 2]);
+  const CACHE_DEFAULTS = Object.freeze({
+    quality: CacheQuality.BEST,
+    container: CacheContainer.AUTO,
+    subtitles: true,
+    cover: true,
+    concurrency: 1
   });
   const FEATURE_DEFAULTS = Object.freeze({
     description: true, thumbnails: true, inPageNavigation: true,
@@ -97,7 +114,7 @@
     }
   }
 
-  /** Persists settings view mode, UI language, history capacity, features, sources, and action placement. */
+  /** Persists settings view mode, UI language, history capacity, features, sources, action placement, and cache defaults. */
   class SettingsPreference {
     /** @returns {string} Origin-local key observed across Bilibili tabs. */
     static get key() { return SETTINGS_STORAGE_KEY; }
@@ -112,7 +129,8 @@
         features: { ...FEATURE_DEFAULTS },
         sources: Object.fromEntries(storageConfig.sourceOrder.map((kind) => [kind, true])),
         sourceOrder: [...storageConfig.sourceOrder],
-        pinnedActions: { ...storageConfig.actionDefaults }
+        pinnedActions: { ...storageConfig.actionDefaults },
+        cache: { ...CACHE_DEFAULTS }
       };
     }
 
@@ -135,6 +153,17 @@
         for (const key of Object.keys(defaults)) {
           if (typeof value?.[group]?.[key] === "boolean") defaults[key] = value[group][key];
         }
+      }
+      if (Object.values(CacheQuality).includes(value?.cache?.quality)) {
+        result.cache.quality = value.cache.quality;
+      }
+      if (Object.values(CacheContainer).includes(value?.cache?.container)) {
+        result.cache.container = value.cache.container;
+      }
+      if (typeof value?.cache?.subtitles === "boolean") result.cache.subtitles = value.cache.subtitles;
+      if (typeof value?.cache?.cover === "boolean") result.cache.cover = value.cache.cover;
+      if (CACHE_CONCURRENCIES.includes(value?.cache?.concurrency)) {
+        result.cache.concurrency = value.cache.concurrency;
       }
       return result;
     }
@@ -554,6 +583,7 @@
    * @property {Record<string, boolean>} sources Enabled source kinds.
    * @property {string[]} sourceOrder Every source kind once, in source bar and default-route order.
    * @property {Record<string, boolean>} pinnedActions True places an action on the bar; false uses More.
+   * @property {{ quality: string, container: string, subtitles: boolean, cover: boolean, concurrency: number }} cache Default local cache preferences.
    */
 
   /**
@@ -570,6 +600,9 @@
     SettingsViewMode,
     SettingsTab,
     RailOpening,
+    CacheQuality,
+    CacheContainer,
+    CACHE_CONCURRENCIES,
     SettingsTabPreference,
     OPERATION_HISTORY_LIMITS,
     DEFAULT_OPERATION_HISTORY_LIMIT,
