@@ -386,6 +386,8 @@ test("opening from Cache Popup closes popup, loads entries newest first, and clo
   });
   assert.equal(cachePanel.isOpen, false);
   assert.equal(layout.openCachePanel(), false);
+  cachePanel.open();
+  assert.equal(cachePanel.isOpen, false, "direct CachePanel.open stays closed when localCache is off");
   controller.setPreferences({
     ...controller.preferences,
     features: { ...controller.preferences.features, localCache: true }

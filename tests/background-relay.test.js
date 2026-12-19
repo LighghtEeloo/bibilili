@@ -461,8 +461,11 @@ test("requestPermission invokes permissions.request synchronously in runtime.onM
 
 test("requestPermission falls back to localized popup on gesture errors, cleans up on close, and supports tab fallback", async () => {
   assert.equal(isUserGestureError(new Error("permissions.request may only be called from a user input handler")), true);
+  assert.equal(isUserGestureError({ message: "permissions.request may only be called from a user input handler" }), true);
   assert.equal(isUserGestureError(new Error("This function must be called during a user gesture.")), true);
+  assert.equal(isUserGestureError("user gesture required"), true);
   assert.equal(isUserGestureError(new Error("unexpected failure")), false);
+  assert.equal(isUserGestureError({ message: "unexpected failure" }), false);
 
   const storage = new FakeExtensionStorage();
   const msgListeners = new Set();
@@ -573,9 +576,14 @@ test("requestPermission falls back to localized popup on gesture errors, cleans 
   assert.equal(winRemovedListeners.size, 0);
   assert.equal(tabRemovedListeners.size, 0);
 
-  // 4. Falls back to tabs.create when windows.create is unavailable, and cleans up on tab close.
+  // 4. Falls back to tabs.create on cross-realm `{ message }` gesture rejection, and cleans up on tab close.
   const tabOnlyRelay = new CacheBackgroundRelay(storage, async () => jsonResponse({}), {
-    permissions, runtime, tabs
+    permissions: {
+      contains: async () => false,
+      request: () => Promise.reject({ message: "permissions.request may only be called from a user input handler" })
+    },
+    runtime,
+    tabs
   });
   const tabPending = tabOnlyRelay.handleMessage({
     type: CACHE_MESSAGE_TYPE,

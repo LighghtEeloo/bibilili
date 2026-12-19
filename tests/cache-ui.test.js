@@ -226,6 +226,9 @@ test("localCache defaults off: Cache tab and dock action stay absent with zero c
   // Opening Settings on the Features tab must still make zero cache requests and retain Action bar row.
   settingsView.toggle(anchor);
   await flushAsync();
+  assert.equal((await controller.cacheController.savePairing("tok", 47123)).error.code, CacheErrorCode.PERMISSION_REQUIRED);
+  assert.equal((await controller.cacheController.updateServiceConfig({ concurrency: 2 })).error.code, CacheErrorCode.PERMISSION_REQUIRED);
+  assert.equal((await controller.cacheController.revealFolder()).error.code, CacheErrorCode.PERMISSION_REQUIRED);
   assert.equal(sent.length, 0);
   assert.equal(timers.size, 0);
   assert.equal(settingsView.tabs.get(SettingsTab.CACHE).hidden, true);

@@ -30,16 +30,17 @@
     } catch (_error) {
       catalog = null;
     }
-    const text = (key, fallback) => catalog?.[key]?.message || api?.i18n?.getMessage?.(key) || fallback;
-    const title = text("cachePermissionTitle", "Allow Local Cache access");
-    document.title = title;
-    document.getElementById("title").textContent = title;
-    document.getElementById("description").textContent = text(
-      "cachePermissionDescription",
-      "Bibilili needs access to http://127.0.0.1/* to communicate with your local bibilili-cache service."
-    );
-    document.getElementById("allow").textContent = text("cachePermissionAllowButton", "Allow");
-    document.getElementById("cancel").textContent = text("cacheCancelButton", "Cancel");
+    const message = (key) => catalog?.[key]?.message || api?.i18n?.getMessage?.(key) || "";
+    const setText = (id, key) => {
+      const value = message(key);
+      if (value) document.getElementById(id).textContent = value;
+      return value;
+    };
+    const title = setText("title", "cachePermissionTitle");
+    if (title) document.title = title;
+    setText("description", "cachePermissionDescription");
+    setText("allow", "cachePermissionAllowButton");
+    setText("cancel", "cacheCancelButton");
   }
 
   let finished = false;

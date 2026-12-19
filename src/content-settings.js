@@ -628,11 +628,11 @@
      * @param {boolean} checked
      */
     handleLocalCacheToggle(input, checked) {
+      if (this.localCachePending) return;
       if (!checked) {
         this.change("features", "localCache", false);
         return;
       }
-      if (this.localCachePending) return;
       const cacheController = this.options.cache?.controller;
       if (!cacheController) {
         this.change("features", "localCache", true);

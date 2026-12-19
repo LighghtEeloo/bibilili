@@ -411,8 +411,7 @@
       if (this.disposed || response?.ok || response?.error?.code !== CacheErrorCode.PERMISSION_REQUIRED) {
         return false;
       }
-      this.enabled = false;
-      this.resetRuntimeState();
+      this.setEnabled(false);
       const preferences = this.options.getPreferences?.();
       if (preferences?.features?.localCache && this.options.onPreferencesChange) {
         this.options.onPreferencesChange({
@@ -423,9 +422,12 @@
       return true;
     }
 
-    /** Awaits one relay action and turns Local Cache off if host permission was revoked. */
-    async runChecked(promise) {
-      const response = await promise;
+    /** Invokes one relay action only while enabled, turning Local Cache off on revocation. */
+    async runChecked(invoke) {
+      if (this.disposed || !this.enabled) {
+        return { ok: false, error: { code: CacheErrorCode.PERMISSION_REQUIRED, detail: null } };
+      }
+      const response = await invoke();
       this.checkPermissionRevoked(response);
       return response;
     }
@@ -544,6 +546,9 @@
 
     /** Stores pairing in extension-local storage and immediately retests readiness. */
     async savePairing(token, port) {
+      if (this.disposed || !this.enabled) {
+        return { ok: false, error: { code: CacheErrorCode.PERMISSION_REQUIRED, detail: null } };
+      }
       const parsedPort = parsePortInput(port);
       if (parsedPort === null) {
         return { ok: false, error: { code: CacheErrorCode.INVALID_REQUEST, detail: `Port must be an integer between ${MIN_CACHE_PORT} and ${MAX_CACHE_PORT}.` } };
@@ -553,7 +558,7 @@
         return { ok: false, error: { code: CacheErrorCode.INVALID_REQUEST, detail: "Pairing token is required." } };
       }
       const response = await this.client.setPairing(trimmed ? { token: trimmed, port: parsedPort } : { port: parsedPort });
-      if (this.disposed || !response?.ok) return response;
+      if (this.disposed || !this.enabled || !response?.ok) return response;
       this.pairing = { paired: Boolean(response.data?.paired), port: Number(response.data?.port) || parsedPort, loaded: true };
       await this.retest({ loadEntries: this.openSurfaces.has("popup") || this.openSurfaces.has("panel") });
       return response;
@@ -561,8 +566,8 @@
 
     /** Updates service-side configuration (`login`, `concurrency`, `cacheDir`). */
     async updateServiceConfig(patch) {
-      const response = await this.runChecked(this.client.updateConfig(patch));
-      if (!this.disposed && response?.ok && response.data) {
+      const response = await this.runChecked(() => this.client.updateConfig(patch));
+      if (!this.disposed && this.enabled && response?.ok && response.data) {
         this.applyStatus(response.data);
         this.notify();
       }
@@ -587,10 +592,12 @@
 
     /** Shared job-submission helper used by `startCache` and `recache`. */
     async enqueueItems(items, scope, options = {}) {
-      if (!this.enabled) return { ok: false, error: { code: CacheErrorCode.PERMISSION_REQUIRED, detail: null } };
+      if (this.disposed || !this.enabled) {
+        return { ok: false, error: { code: CacheErrorCode.PERMISSION_REQUIRED, detail: null } };
+      }
       if (items.length === 0) return { ok: false, error: { code: CacheErrorCode.INVALID_WATCH_IDENTITY, detail: null } };
       const defaults = this.cachePreferences();
-      const response = await this.runChecked(this.client.createJobs({
+      const response = await this.runChecked(() => this.client.createJobs({
         items, scope,
         quality: options.quality ?? defaults.quality,
         container: options.container ?? defaults.container,
@@ -620,7 +627,7 @@
     }
 
     async cancelJob(jobId) {
-      const response = await this.runChecked(this.client.cancelJob(jobId));
+      const response = await this.runChecked(() => this.client.cancelJob(jobId));
       if (!this.disposed && this.enabled && response?.ok) {
         this.jobs = this.jobs.filter((job) => job.id !== jobId);
         this.poller.setHasActiveJobs(CachePoller.hasActiveJobs(this.jobs));
@@ -630,17 +637,17 @@
     }
 
     async retryJob(jobId) {
-      const response = await this.runChecked(this.client.retryJob(jobId));
+      const response = await this.runChecked(() => this.client.retryJob(jobId));
       if (!this.disposed && this.enabled && response?.ok && response.data?.job) this.mergeJobs([response.data.job]);
       return response;
     }
 
-    openEntry(entryId) { return this.runChecked(this.client.openEntry(entryId)); }
-    revealEntry(entryId) { return this.runChecked(this.client.revealEntry(entryId)); }
+    openEntry(entryId) { return this.runChecked(() => this.client.openEntry(entryId)); }
+    revealEntry(entryId) { return this.runChecked(() => this.client.revealEntry(entryId)); }
 
     /** Deletes one cached entry and updates scanned entries immediately. */
     async deleteEntry(entryId) {
-      const response = await this.runChecked(this.client.deleteEntry(entryId));
+      const response = await this.runChecked(() => this.client.deleteEntry(entryId));
       if (!this.disposed && this.enabled && response?.ok) {
         this.entries = this.entries.filter((entry) => entry.id !== entryId);
         this.entriesLoaded = true;
@@ -650,8 +657,8 @@
       return response;
     }
 
-    revealFolder() { return this.runChecked(this.client.revealFolder()); }
-    clearTemp() { return this.runChecked(this.client.clearTemp()); }
+    revealFolder() { return this.runChecked(() => this.client.revealFolder()); }
+    clearTemp() { return this.runChecked(() => this.client.clearTemp()); }
     openPanel() { this.options.onOpenPanel?.(); }
 
     destroy() {

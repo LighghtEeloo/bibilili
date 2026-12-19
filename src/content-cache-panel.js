@@ -245,6 +245,7 @@
      * @param {{ anchor?: HTMLElement | null, language?: string | null }} [options]
      */
     open({ anchor = null, language = null } = {}) {
+      if (!this.controller.enabled) return;
       if (anchor) this.anchor = anchor;
       if (language) this.language = UiStrings.normalizeLanguage(language);
       this.confirmDeleteId = null;

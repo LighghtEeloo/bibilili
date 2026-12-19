@@ -36,8 +36,12 @@
   const permissionResult = (granted) => ({ ok: true, data: { granted: Boolean(granted) } });
 
   /** @param {unknown} error @returns {string | null} */
-  const errorDetail = (error) =>
-    error instanceof Error ? error.message || null : typeof error === "string" && error ? error : null;
+  const errorDetail = (error) => {
+    const message = typeof error === "string"
+      ? error
+      : typeof error?.message === "string" ? error.message : "";
+    return message || null;
+  };
 
   /**
    * Returns true when `permissions.request` rejected because a browser requires
