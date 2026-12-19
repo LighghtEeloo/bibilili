@@ -897,5 +897,429 @@
   "browseSiteHomeBlocked": {
     "message": "Bilibili requires verification. Open Bilibili homepage",
     "description": "Site scope tail control after homepage feed risk control; opens Bilibili's homepage in a new tab."
+  },
+  "watchActionCacheLabel": {
+    "message": "Cache",
+    "description": "Accessible label for the extension-owned local cache watch action."
+  },
+  "cacheLabel": {
+    "message": "Cache",
+    "description": "Settings tab and popup title for local video caching."
+  },
+  "cacheStatusLabel": {
+    "message": "Service status",
+    "description": "Label for the local cache service readiness indicator."
+  },
+  "cacheReadyLabel": {
+    "message": "Ready",
+    "description": "Cache service readiness state when connected and ready to cache."
+  },
+  "cacheDisconnectedLabel": {
+    "message": "Disconnected",
+    "description": "Cache service readiness state when the local service cannot be reached."
+  },
+  "cacheDisconnectedRemedy": {
+    "message": "Start the local bibilili-cache service, then test the connection.",
+    "description": "Remedy shown when the local cache service is unreachable."
+  },
+  "cacheUnauthorizedLabel": {
+    "message": "Unauthorized",
+    "description": "Cache service readiness state when the pairing token is missing or rejected."
+  },
+  "cacheUnauthorizedRemedy": {
+    "message": "Enter the pairing token shown by bibilili-cache in Settings → Cache.",
+    "description": "Remedy shown when pairing is missing or rejected."
+  },
+  "cacheMissingDownloaderLabel": {
+    "message": "Missing downloader",
+    "description": "Cache service readiness state when yt-dlp is unavailable."
+  },
+  "cacheMissingDownloaderRemedy": {
+    "message": "Install yt-dlp and ensure it is on PATH, then retest.",
+    "description": "Remedy shown when yt-dlp is missing."
+  },
+  "cacheMissingFfmpegLabel": {
+    "message": "Missing ffmpeg",
+    "description": "Cache service readiness state when ffmpeg is unavailable."
+  },
+  "cacheMissingFfmpegRemedy": {
+    "message": "Install ffmpeg and ensure it is on PATH, then retest.",
+    "description": "Remedy shown when ffmpeg is missing."
+  },
+  "cacheFolderUnavailableLabel": {
+    "message": "Cache folder unavailable",
+    "description": "Cache service readiness state when the configured cache folder cannot be accessed."
+  },
+  "cacheFolderUnavailableRemedy": {
+    "message": "Ensure the configured cache folder exists and is writable.",
+    "description": "Remedy shown when the cache folder is unavailable."
+  },
+  "cacheCheckingLabel": {
+    "message": "Checking…",
+    "description": "Status while checking local cache service readiness."
+  },
+  "cacheQualityLabel": {
+    "message": "Quality",
+    "description": "Label for the video quality ceiling selector in the cache popup."
+  },
+  "cacheDefaultQualityLabel": {
+    "message": "Default quality",
+    "description": "Label for the default cache quality ceiling setting."
+  },
+  "cacheQualityBest": {
+    "message": "Best available",
+    "description": "Quality option selecting the highest available stream."
+  },
+  "cacheQuality1080p": {
+    "message": "1080P",
+    "description": "Quality ceiling of 1080P."
+  },
+  "cacheQuality720p": {
+    "message": "720P",
+    "description": "Quality ceiling of 720P."
+  },
+  "cacheQuality480p": {
+    "message": "480P",
+    "description": "Quality ceiling of 480P."
+  },
+  "cacheQualityAudio": {
+    "message": "Audio only",
+    "description": "Quality option selecting audio streams only."
+  },
+  "cacheContainerLabel": {
+    "message": "Container",
+    "description": "Label for the output media container selector."
+  },
+  "cacheContainerAuto": {
+    "message": "Automatic",
+    "description": "Container preference that writes MP4 when compatible without re-encoding and MKV otherwise."
+  },
+  "cacheContainerMp4": {
+    "message": "MP4",
+    "description": "MP4 container preference."
+  },
+  "cacheContainerMkv": {
+    "message": "MKV",
+    "description": "MKV container preference."
+  },
+  "cacheScopeLabel": {
+    "message": "Scope",
+    "description": "Label for the video scope selector in the cache popup."
+  },
+  "cacheScopeCurrentPart": {
+    "message": "Current part",
+    "description": "Scope option caching only the current watch video or part."
+  },
+  "cacheScopeAllParts": {
+    "message": "All parts",
+    "description": "Scope option caching every part of a multipart archive."
+  },
+  "cacheScopeCollection": {
+    "message": "Collection",
+    "description": "Scope option caching every video in the current collection."
+  },
+  "cacheScopeCount": {
+    "message": "$1 ($2 videos)",
+    "description": "Multi-item scope label with exact video count; $1 is the scope and $2 is the count."
+  },
+  "cacheSubtitlesLabel": {
+    "message": "Subtitles",
+    "description": "Toggle for downloading companion subtitle files."
+  },
+  "cacheCoverLabel": {
+    "message": "Cover image",
+    "description": "Toggle for downloading companion cover image files."
+  },
+  "cacheConcurrencyLabel": {
+    "message": "Concurrent downloads",
+    "description": "Label for the service concurrent download limit setting."
+  },
+  "cacheJobQueued": {
+    "message": "Queued",
+    "description": "Job state while waiting in the queue."
+  },
+  "cacheJobDownloading": {
+    "message": "Downloading",
+    "description": "Job state while downloading media."
+  },
+  "cacheJobMerging": {
+    "message": "Merging",
+    "description": "Job state while merging streams with ffmpeg."
+  },
+  "cacheJobCompleted": {
+    "message": "Completed",
+    "description": "Job state after the cache entry finishes."
+  },
+  "cacheJobFailed": {
+    "message": "Failed",
+    "description": "Job state after a download or merge failure."
+  },
+  "cacheJobCanceled": {
+    "message": "Canceled",
+    "description": "Job state after cancellation."
+  },
+  "cacheCachedLabel": {
+    "message": "Cached",
+    "description": "Short label indicating the current video is cached locally."
+  },
+  "cacheCachedSummary": {
+    "message": "Cached · $1",
+    "description": "Summary of a cached video with its actual quality; $1 is the quality label."
+  },
+  "cacheStartButton": {
+    "message": "Cache",
+    "description": "Primary button starting a single-video cache job."
+  },
+  "cacheStartCountButton": {
+    "message": "Cache $1 videos",
+    "description": "Primary button starting a multi-video cache batch; $1 is the video count."
+  },
+  "cacheRecacheButton": {
+    "message": "Re-cache",
+    "description": "Action replacing an existing cache entry after a new download completes."
+  },
+  "cacheOpenButton": {
+    "message": "Open",
+    "description": "Action opening a cached media file in the system default player."
+  },
+  "cacheRevealButton": {
+    "message": "Reveal",
+    "description": "Action revealing a cached file or folder in the platform file manager."
+  },
+  "cacheCancelButton": {
+    "message": "Cancel",
+    "description": "Action canceling an active cache job or dismissing confirmation."
+  },
+  "cacheRetryButton": {
+    "message": "Retry",
+    "description": "Action retrying a failed cache job."
+  },
+  "cacheRetestButton": {
+    "message": "Test connection",
+    "description": "Button re-checking local cache service readiness."
+  },
+  "cacheOpenPanelButton": {
+    "message": "Open cache library",
+    "description": "Footer button opening the full local cache library overlay."
+  },
+  "cacheOpenFolderButton": {
+    "message": "Open cache folder",
+    "description": "Footer button revealing the cache folder in the system file manager."
+  },
+  "cacheClearTempButton": {
+    "message": "Clear temporary files",
+    "description": "Button removing inactive staged directories from the cache folder."
+  },
+  "cacheTempCleared": {
+    "message": "Cleared $1 temporary item(s).",
+    "description": "Feedback after temporary cache cleanup; $1 is the number of removed items."
+  },
+  "cacheQueueLabel": {
+    "message": "Queue",
+    "description": "Heading for the cache job queue in the cache popup."
+  },
+  "cacheQueueEmpty": {
+    "message": "No cache jobs yet.",
+    "description": "Empty state for the cache job queue."
+  },
+  "cacheConfirmBatch": {
+    "message": "Add $1 videos to the cache queue?",
+    "description": "Confirmation prompt shown when caching more than 20 videos; $1 is the count."
+  },
+  "cacheConfirmButton": {
+    "message": "Confirm",
+    "description": "Button confirming a large batch cache action."
+  },
+  "cacheErrorDetailLabel": {
+    "message": "Details",
+    "description": "Summary label for an expandable raw error detail section."
+  },
+  "cacheEtaLabel": {
+    "message": "ETA $1",
+    "description": "Estimated time remaining for an active download; $1 is formatted time."
+  },
+  "cacheServiceSection": {
+    "message": "Service",
+    "description": "Settings Cache tab section heading for service status."
+  },
+  "cacheServiceVersionLabel": {
+    "message": "Service version",
+    "description": "Label displaying the connected bibilili-cache version."
+  },
+  "cachePairingSection": {
+    "message": "Pairing",
+    "description": "Settings Cache tab section heading for loopback token and port pairing."
+  },
+  "cachePairingTokenLabel": {
+    "message": "Pairing token",
+    "description": "Input label for the per-installation bibilili-cache token."
+  },
+  "cachePairingTokenPlaceholder": {
+    "message": "Paste token from bibilili-cache",
+    "description": "Placeholder when no pairing token has been stored yet."
+  },
+  "cachePairingSavedPlaceholder": {
+    "message": "Token saved — enter a new token to re-pair",
+    "description": "Placeholder when a pairing token is already stored."
+  },
+  "cachePortLabel": {
+    "message": "Port",
+    "description": "Input label for the local cache service TCP port."
+  },
+  "cachePairingSaveButton": {
+    "message": "Save pairing",
+    "description": "Button saving initial pairing token and port."
+  },
+  "cachePairingRepairButton": {
+    "message": "Re-pair",
+    "description": "Button updating an existing pairing token or port."
+  },
+  "cachePairingSavedStatus": {
+    "message": "Pairing updated.",
+    "description": "Confirmation shown after saving pairing settings."
+  },
+  "cacheLoginSection": {
+    "message": "Login source",
+    "description": "Settings Cache tab section heading for yt-dlp cookie configuration."
+  },
+  "cacheLoginModeLabel": {
+    "message": "Cookie source",
+    "description": "Selector for how bibilili-cache reads Bilibili login cookies."
+  },
+  "cacheLoginModeNone": {
+    "message": "None (lower quality)",
+    "description": "Login source option that downloads without cookies."
+  },
+  "cacheLoginModeBrowser": {
+    "message": "Browser profile",
+    "description": "Login source option reading cookies from a browser profile."
+  },
+  "cacheLoginModeCookiesFile": {
+    "message": "Cookies file",
+    "description": "Login source option reading cookies from a Netscape cookies file."
+  },
+  "cacheLoginBrowserLabel": {
+    "message": "Browser profile",
+    "description": "Input label for the browser or browser:profile specifier."
+  },
+  "cacheLoginBrowserPlaceholder": {
+    "message": "e.g. chrome or firefox:default",
+    "description": "Placeholder example for the browser profile field."
+  },
+  "cacheLoginCookiesFileLabel": {
+    "message": "Cookies file path",
+    "description": "Input label for the absolute cookies file path."
+  },
+  "cacheLoginCookiesFilePlaceholder": {
+    "message": "/path/to/cookies.txt",
+    "description": "Placeholder example for the cookies file path field."
+  },
+  "cacheLoginSaveButton": {
+    "message": "Apply",
+    "description": "Button sending login source changes to the local cache service."
+  },
+  "cacheLoginHint": {
+    "message": "Read directly by bibilili-cache for higher stream ceilings. Bibilili never reads or stores Bilibili cookies.",
+    "description": "Privacy and behavior note for the login source setting."
+  },
+  "cacheToolsSection": {
+    "message": "Tools",
+    "description": "Settings Cache tab section heading for yt-dlp and ffmpeg availability."
+  },
+  "cacheToolAvailable": {
+    "message": "Available ($1)",
+    "description": "Tool status when detected with a version string; $1 is the version."
+  },
+  "cacheToolAvailableNoVersion": {
+    "message": "Available",
+    "description": "Tool status when detected without a version string."
+  },
+  "cacheToolMissing": {
+    "message": "Missing",
+    "description": "Tool status when not found on PATH."
+  },
+  "cacheInstallYtdlpHint": {
+    "message": "Install yt-dlp via Homebrew (brew install yt-dlp), winget (winget install yt-dlp.yt-dlp), or pipx.",
+    "description": "Concise installation hint shown when yt-dlp is missing."
+  },
+  "cacheInstallFfmpegHint": {
+    "message": "Install ffmpeg via Homebrew (brew install ffmpeg), winget (winget install Gyan.FFmpeg), or your package manager.",
+    "description": "Concise installation hint shown when ffmpeg is missing."
+  },
+  "cacheDefaultsSection": {
+    "message": "Defaults",
+    "description": "Settings Cache tab section heading for default cache preferences."
+  },
+  "cacheFolderSection": {
+    "message": "Cache folder",
+    "description": "Settings Cache tab section heading for cache folder path and actions."
+  },
+  "cacheFolderUnknown": {
+    "message": "Connect to the service to view the cache folder.",
+    "description": "Placeholder when the service is disconnected and the cache folder path is unknown."
+  },
+  "cacheConfigSaved": {
+    "message": "Service settings updated.",
+    "description": "Confirmation shown after updating cache service configuration."
+  },
+  "cacheErrorDisconnected": {
+    "message": "Could not connect to bibilili-cache.",
+    "description": "Error text for disconnected cache error code."
+  },
+  "cacheErrorUnauthorized": {
+    "message": "Pairing token was rejected. Re-pair in Settings → Cache.",
+    "description": "Error text for unauthorized cache error code."
+  },
+  "cacheErrorMissingDownloader": {
+    "message": "yt-dlp is not installed or not on PATH.",
+    "description": "Error text for missing_downloader cache error code."
+  },
+  "cacheErrorMissingFfmpeg": {
+    "message": "ffmpeg is not installed or not on PATH.",
+    "description": "Error text for missing_ffmpeg cache error code."
+  },
+  "cacheErrorCacheFolderUnavailable": {
+    "message": "Cache folder is missing or not writable.",
+    "description": "Error text for cache_folder_unavailable cache error code."
+  },
+  "cacheErrorInvalidRequest": {
+    "message": "The cache request was invalid.",
+    "description": "Error text for invalid_request cache error code."
+  },
+  "cacheErrorInvalidWatchIdentity": {
+    "message": "This video cannot be cached.",
+    "description": "Error text for invalid_watch_identity cache error code."
+  },
+  "cacheErrorCookieSourceError": {
+    "message": "Configured login source could not be read. Check Settings → Cache.",
+    "description": "Error text for cookie_source_error cache error code."
+  },
+  "cacheErrorLoginRequired": {
+    "message": "Bilibili login is required for this video or quality. Configure a login source in Settings → Cache.",
+    "description": "Error text for login_required cache error code."
+  },
+  "cacheErrorDownloaderFailed": {
+    "message": "Download failed. Retry to resume from staged files.",
+    "description": "Error text for downloader_failed cache error code."
+  },
+  "cacheErrorMergeFailed": {
+    "message": "Merging streams failed.",
+    "description": "Error text for merge_failed cache error code."
+  },
+  "cacheErrorEntryNotFound": {
+    "message": "Cache file was not found.",
+    "description": "Error text for entry_not_found cache error code."
+  },
+  "cacheErrorJobNotFound": {
+    "message": "Cache job was not found.",
+    "description": "Error text for job_not_found cache error code."
+  },
+  "cacheErrorFileActionFailed": {
+    "message": "Could not open or reveal the file.",
+    "description": "Error text for file_action_failed cache error code."
+  },
+  "cacheErrorInternalError": {
+    "message": "Cache service encountered an internal error.",
+    "description": "Error text for internal_error cache error code."
   }
 }

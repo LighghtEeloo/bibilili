@@ -897,5 +897,429 @@
   "browseSiteHomeBlocked": {
     "message": "嗶哩嗶哩需要驗證，前往嗶哩嗶哩首頁",
     "description": "Site scope tail control after homepage feed risk control; opens Bilibili's homepage in a new tab."
+  },
+  "watchActionCacheLabel": {
+    "message": "快取",
+    "description": "Accessible label for the extension-owned local cache watch action."
+  },
+  "cacheLabel": {
+    "message": "快取",
+    "description": "Settings tab and popup title for local video caching."
+  },
+  "cacheStatusLabel": {
+    "message": "服務狀態",
+    "description": "Label for the local cache service readiness indicator."
+  },
+  "cacheReadyLabel": {
+    "message": "就緒",
+    "description": "Cache service readiness state when connected and ready to cache."
+  },
+  "cacheDisconnectedLabel": {
+    "message": "未連線",
+    "description": "Cache service readiness state when the local service cannot be reached."
+  },
+  "cacheDisconnectedRemedy": {
+    "message": "請啟動本機 bibilili-cache 服務，然後測試連線。",
+    "description": "Remedy shown when the local cache service is unreachable."
+  },
+  "cacheUnauthorizedLabel": {
+    "message": "未授權",
+    "description": "Cache service readiness state when the pairing token is missing or rejected."
+  },
+  "cacheUnauthorizedRemedy": {
+    "message": "請在「設定 → 快取」中輸入 bibilili-cache 顯示的配對權杖。",
+    "description": "Remedy shown when pairing is missing or rejected."
+  },
+  "cacheMissingDownloaderLabel": {
+    "message": "缺少下載器",
+    "description": "Cache service readiness state when yt-dlp is unavailable."
+  },
+  "cacheMissingDownloaderRemedy": {
+    "message": "請安裝 yt-dlp 並確保其在 PATH 中，然後重新測試。",
+    "description": "Remedy shown when yt-dlp is missing."
+  },
+  "cacheMissingFfmpegLabel": {
+    "message": "缺少 ffmpeg",
+    "description": "Cache service readiness state when ffmpeg is unavailable."
+  },
+  "cacheMissingFfmpegRemedy": {
+    "message": "請安裝 ffmpeg 並確保其在 PATH 中，然後重新測試。",
+    "description": "Remedy shown when ffmpeg is missing."
+  },
+  "cacheFolderUnavailableLabel": {
+    "message": "快取資料夾無法使用",
+    "description": "Cache service readiness state when the configured cache folder cannot be accessed."
+  },
+  "cacheFolderUnavailableRemedy": {
+    "message": "請確保所選快取資料夾存在且可寫入。",
+    "description": "Remedy shown when the cache folder is unavailable."
+  },
+  "cacheCheckingLabel": {
+    "message": "檢查中…",
+    "description": "Status while checking local cache service readiness."
+  },
+  "cacheQualityLabel": {
+    "message": "畫質",
+    "description": "Label for the video quality ceiling selector in the cache popup."
+  },
+  "cacheDefaultQualityLabel": {
+    "message": "預設畫質",
+    "description": "Label for the default cache quality ceiling setting."
+  },
+  "cacheQualityBest": {
+    "message": "最高可用",
+    "description": "Quality option selecting the highest available stream."
+  },
+  "cacheQuality1080p": {
+    "message": "1080P",
+    "description": "Quality ceiling of 1080P."
+  },
+  "cacheQuality720p": {
+    "message": "720P",
+    "description": "Quality ceiling of 720P."
+  },
+  "cacheQuality480p": {
+    "message": "480P",
+    "description": "Quality ceiling of 480P."
+  },
+  "cacheQualityAudio": {
+    "message": "僅音訊",
+    "description": "Quality option selecting audio streams only."
+  },
+  "cacheContainerLabel": {
+    "message": "封裝格式",
+    "description": "Label for the output media container selector."
+  },
+  "cacheContainerAuto": {
+    "message": "自動",
+    "description": "Container preference that writes MP4 when compatible without re-encoding and MKV otherwise."
+  },
+  "cacheContainerMp4": {
+    "message": "MP4",
+    "description": "MP4 container preference."
+  },
+  "cacheContainerMkv": {
+    "message": "MKV",
+    "description": "MKV container preference."
+  },
+  "cacheScopeLabel": {
+    "message": "範圍",
+    "description": "Label for the video scope selector in the cache popup."
+  },
+  "cacheScopeCurrentPart": {
+    "message": "目前分 P",
+    "description": "Scope option caching only the current watch video or part."
+  },
+  "cacheScopeAllParts": {
+    "message": "全部分 P",
+    "description": "Scope option caching every part of a multipart archive."
+  },
+  "cacheScopeCollection": {
+    "message": "合輯",
+    "description": "Scope option caching every video in the current collection."
+  },
+  "cacheScopeCount": {
+    "message": "$1（$2 部影片）",
+    "description": "Multi-item scope label with exact video count; $1 is the scope and $2 is the count."
+  },
+  "cacheSubtitlesLabel": {
+    "message": "字幕",
+    "description": "Toggle for downloading companion subtitle files."
+  },
+  "cacheCoverLabel": {
+    "message": "封面圖片",
+    "description": "Toggle for downloading companion cover image files."
+  },
+  "cacheConcurrencyLabel": {
+    "message": "同時下載數",
+    "description": "Label for the service concurrent download limit setting."
+  },
+  "cacheJobQueued": {
+    "message": "排隊中",
+    "description": "Job state while waiting in the queue."
+  },
+  "cacheJobDownloading": {
+    "message": "下載中",
+    "description": "Job state while downloading media."
+  },
+  "cacheJobMerging": {
+    "message": "合併中",
+    "description": "Job state while merging streams with ffmpeg."
+  },
+  "cacheJobCompleted": {
+    "message": "已完成",
+    "description": "Job state after the cache entry finishes."
+  },
+  "cacheJobFailed": {
+    "message": "失敗",
+    "description": "Job state after a download or merge failure."
+  },
+  "cacheJobCanceled": {
+    "message": "已取消",
+    "description": "Job state after cancellation."
+  },
+  "cacheCachedLabel": {
+    "message": "已快取",
+    "description": "Short label indicating the current video is cached locally."
+  },
+  "cacheCachedSummary": {
+    "message": "已快取 · $1",
+    "description": "Summary of a cached video with its actual quality; $1 is the quality label."
+  },
+  "cacheStartButton": {
+    "message": "快取",
+    "description": "Primary button starting a single-video cache job."
+  },
+  "cacheStartCountButton": {
+    "message": "快取 $1 部影片",
+    "description": "Primary button starting a multi-video cache batch; $1 is the video count."
+  },
+  "cacheRecacheButton": {
+    "message": "重新快取",
+    "description": "Action replacing an existing cache entry after a new download completes."
+  },
+  "cacheOpenButton": {
+    "message": "開啟",
+    "description": "Action opening a cached media file in the system default player."
+  },
+  "cacheRevealButton": {
+    "message": "顯示位置",
+    "description": "Action revealing a cached file or folder in the platform file manager."
+  },
+  "cacheCancelButton": {
+    "message": "取消",
+    "description": "Action canceling an active cache job or dismissing confirmation."
+  },
+  "cacheRetryButton": {
+    "message": "重試",
+    "description": "Action retrying a failed cache job."
+  },
+  "cacheRetestButton": {
+    "message": "測試連線",
+    "description": "Button re-checking local cache service readiness."
+  },
+  "cacheOpenPanelButton": {
+    "message": "開啟快取庫",
+    "description": "Footer button opening the full local cache library overlay."
+  },
+  "cacheOpenFolderButton": {
+    "message": "開啟快取資料夾",
+    "description": "Footer button revealing the cache folder in the system file manager."
+  },
+  "cacheClearTempButton": {
+    "message": "清理暫存檔案",
+    "description": "Button removing inactive staged directories from the cache folder."
+  },
+  "cacheTempCleared": {
+    "message": "已清理 $1 個暫存目錄。",
+    "description": "Feedback after temporary cache cleanup; $1 is the number of removed items."
+  },
+  "cacheQueueLabel": {
+    "message": "佇列",
+    "description": "Heading for the cache job queue in the cache popup."
+  },
+  "cacheQueueEmpty": {
+    "message": "尚無快取工作。",
+    "description": "Empty state for the cache job queue."
+  },
+  "cacheConfirmBatch": {
+    "message": "要將 $1 部影片加入快取佇列嗎？",
+    "description": "Confirmation prompt shown when caching more than 20 videos; $1 is the count."
+  },
+  "cacheConfirmButton": {
+    "message": "確認",
+    "description": "Button confirming a large batch cache action."
+  },
+  "cacheErrorDetailLabel": {
+    "message": "詳細資料",
+    "description": "Summary label for an expandable raw error detail section."
+  },
+  "cacheEtaLabel": {
+    "message": "剩餘 $1",
+    "description": "Estimated time remaining for an active download; $1 is formatted time."
+  },
+  "cacheServiceSection": {
+    "message": "本機服務",
+    "description": "Settings Cache tab section heading for service status."
+  },
+  "cacheServiceVersionLabel": {
+    "message": "服務版本",
+    "description": "Label displaying the connected bibilili-cache version."
+  },
+  "cachePairingSection": {
+    "message": "配對",
+    "description": "Settings Cache tab section heading for loopback token and port pairing."
+  },
+  "cachePairingTokenLabel": {
+    "message": "配對權杖",
+    "description": "Input label for the per-installation bibilili-cache token."
+  },
+  "cachePairingTokenPlaceholder": {
+    "message": "貼上 bibilili-cache 顯示的權杖",
+    "description": "Placeholder when no pairing token has been stored yet."
+  },
+  "cachePairingSavedPlaceholder": {
+    "message": "已儲存權杖 — 輸入新權杖以重新配對",
+    "description": "Placeholder when a pairing token is already stored."
+  },
+  "cachePortLabel": {
+    "message": "連接埠",
+    "description": "Input label for the local cache service TCP port."
+  },
+  "cachePairingSaveButton": {
+    "message": "儲存配對",
+    "description": "Button saving initial pairing token and port."
+  },
+  "cachePairingRepairButton": {
+    "message": "重新配對",
+    "description": "Button updating an existing pairing token or port."
+  },
+  "cachePairingSavedStatus": {
+    "message": "配對已更新。",
+    "description": "Confirmation shown after saving pairing settings."
+  },
+  "cacheLoginSection": {
+    "message": "登入來源",
+    "description": "Settings Cache tab section heading for yt-dlp cookie configuration."
+  },
+  "cacheLoginModeLabel": {
+    "message": "Cookie 來源",
+    "description": "Selector for how bibilili-cache reads Bilibili login cookies."
+  },
+  "cacheLoginModeNone": {
+    "message": "無（畫質受限）",
+    "description": "Login source option that downloads without cookies."
+  },
+  "cacheLoginModeBrowser": {
+    "message": "瀏覽器設定檔",
+    "description": "Login source option reading cookies from a browser profile."
+  },
+  "cacheLoginModeCookiesFile": {
+    "message": "Cookies 檔案",
+    "description": "Login source option reading cookies from a Netscape cookies file."
+  },
+  "cacheLoginBrowserLabel": {
+    "message": "瀏覽器設定檔",
+    "description": "Input label for the browser or browser:profile specifier."
+  },
+  "cacheLoginBrowserPlaceholder": {
+    "message": "例如 chrome 或 firefox:default",
+    "description": "Placeholder example for the browser profile field."
+  },
+  "cacheLoginCookiesFileLabel": {
+    "message": "Cookies 檔案路徑",
+    "description": "Input label for the absolute cookies file path."
+  },
+  "cacheLoginCookiesFilePlaceholder": {
+    "message": "/path/to/cookies.txt",
+    "description": "Placeholder example for the cookies file path field."
+  },
+  "cacheLoginSaveButton": {
+    "message": "套用",
+    "description": "Button sending login source changes to the local cache service."
+  },
+  "cacheLoginHint": {
+    "message": "由 bibilili-cache 直接讀取以取得更高畫質。Bibilili 不會讀取或儲存嗶哩嗶哩 Cookie。",
+    "description": "Privacy and behavior note for the login source setting."
+  },
+  "cacheToolsSection": {
+    "message": "工具",
+    "description": "Settings Cache tab section heading for yt-dlp and ffmpeg availability."
+  },
+  "cacheToolAvailable": {
+    "message": "可用（$1）",
+    "description": "Tool status when detected with a version string; $1 is the version."
+  },
+  "cacheToolAvailableNoVersion": {
+    "message": "可用",
+    "description": "Tool status when detected without a version string."
+  },
+  "cacheToolMissing": {
+    "message": "缺失",
+    "description": "Tool status when not found on PATH."
+  },
+  "cacheInstallYtdlpHint": {
+    "message": "可透過 Homebrew（brew install yt-dlp）、winget（winget install yt-dlp.yt-dlp）或 pipx 安裝 yt-dlp。",
+    "description": "Concise installation hint shown when yt-dlp is missing."
+  },
+  "cacheInstallFfmpegHint": {
+    "message": "可透過 Homebrew（brew install ffmpeg）、winget（winget install Gyan.FFmpeg）或系統套件管理員安裝 ffmpeg。",
+    "description": "Concise installation hint shown when ffmpeg is missing."
+  },
+  "cacheDefaultsSection": {
+    "message": "預設偏好",
+    "description": "Settings Cache tab section heading for default cache preferences."
+  },
+  "cacheFolderSection": {
+    "message": "快取資料夾",
+    "description": "Settings Cache tab section heading for cache folder path and actions."
+  },
+  "cacheFolderUnknown": {
+    "message": "連線服務後可檢視快取資料夾。",
+    "description": "Placeholder when the service is disconnected and the cache folder path is unknown."
+  },
+  "cacheConfigSaved": {
+    "message": "服務設定已更新。",
+    "description": "Confirmation shown after updating cache service configuration."
+  },
+  "cacheErrorDisconnected": {
+    "message": "無法連線至 bibilili-cache。",
+    "description": "Error text for disconnected cache error code."
+  },
+  "cacheErrorUnauthorized": {
+    "message": "配對權杖遭拒，請在「設定 → 快取」中重新配對。",
+    "description": "Error text for unauthorized cache error code."
+  },
+  "cacheErrorMissingDownloader": {
+    "message": "未安裝 yt-dlp 或未加入 PATH。",
+    "description": "Error text for missing_downloader cache error code."
+  },
+  "cacheErrorMissingFfmpeg": {
+    "message": "未安裝 ffmpeg 或未加入 PATH。",
+    "description": "Error text for missing_ffmpeg cache error code."
+  },
+  "cacheErrorCacheFolderUnavailable": {
+    "message": "快取資料夾不存在或無法寫入。",
+    "description": "Error text for cache_folder_unavailable cache error code."
+  },
+  "cacheErrorInvalidRequest": {
+    "message": "快取請求無效。",
+    "description": "Error text for invalid_request cache error code."
+  },
+  "cacheErrorInvalidWatchIdentity": {
+    "message": "此影片無法快取。",
+    "description": "Error text for invalid_watch_identity cache error code."
+  },
+  "cacheErrorCookieSourceError": {
+    "message": "無法讀取已設定的登入來源，請檢查「設定 → 快取」。",
+    "description": "Error text for cookie_source_error cache error code."
+  },
+  "cacheErrorLoginRequired": {
+    "message": "此影片或畫質需要嗶哩嗶哩登入，請在「設定 → 快取」中設定登入來源。",
+    "description": "Error text for login_required cache error code."
+  },
+  "cacheErrorDownloaderFailed": {
+    "message": "下載失敗，可點擊重試從暫存檔案續傳。",
+    "description": "Error text for downloader_failed cache error code."
+  },
+  "cacheErrorMergeFailed": {
+    "message": "音訊與視訊流合併失敗。",
+    "description": "Error text for merge_failed cache error code."
+  },
+  "cacheErrorEntryNotFound": {
+    "message": "找不到快取檔案。",
+    "description": "Error text for entry_not_found cache error code."
+  },
+  "cacheErrorJobNotFound": {
+    "message": "找不到快取工作。",
+    "description": "Error text for job_not_found cache error code."
+  },
+  "cacheErrorFileActionFailed": {
+    "message": "無法開啟或顯示該檔案位置。",
+    "description": "Error text for file_action_failed cache error code."
+  },
+  "cacheErrorInternalError": {
+    "message": "快取服務發生內部錯誤。",
+    "description": "Error text for internal_error cache error code."
   }
 }

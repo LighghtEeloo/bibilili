@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const test = require("node:test");
 
 global.window = globalThis;
@@ -6,7 +8,7 @@ global.window = globalThis;
 require("../src/content-dom.js");
 require("../src/content-i18n.js");
 
-const { LanguageResolver, UiLanguage, UiStrings } = globalThis.__bibililiI18n;
+const { LanguageResolver, UiLanguage, UiMessage, UiStrings } = globalThis.__bibililiI18n;
 
 UiStrings.configure({
   sourceLabelMessageNames: {
@@ -156,4 +158,26 @@ test("resolves language from document and Bilibili chrome signals", () => {
     LanguageResolver.cookieLanguage("theme=dark; locale=english"),
     UiLanguage.ENGLISH
   );
+});
+
+test("all three locale catalogs contain every UiMessage key with non-empty translations", () => {
+  const locales = ["en", "zh_CN", "zh_TW"];
+  const catalogs = Object.fromEntries(locales.map((dir) => [
+    dir,
+    JSON.parse(fs.readFileSync(path.resolve(__dirname, `../_locales/${dir}/messages.json`), "utf8"))
+  ]));
+  const enKeys = Object.keys(catalogs.en).sort();
+
+  for (const locale of locales) {
+    assert.deepEqual(
+      Object.keys(catalogs[locale]).sort(),
+      enKeys,
+      `locale ${locale} key set must match en`
+    );
+    for (const key of Object.values(UiMessage)) {
+      const entry = catalogs[locale][key];
+      assert.ok(entry && typeof entry.message === "string" && entry.message.trim().length > 0,
+        `missing or empty ${locale}.${key}`);
+    }
+  }
 });
