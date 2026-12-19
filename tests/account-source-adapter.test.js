@@ -506,7 +506,7 @@ test("exposes the current archive as a watch-later dock action after share", () 
 
     assert.deepEqual(
       orderedActions.map((action) => action.kind),
-      [WatchActionKind.SHARE, WatchActionKind.WATCH_LATER]
+      [WatchActionKind.SHARE, WatchActionKind.WATCH_LATER, WatchActionKind.CACHE]
     );
     assert.equal(watchLaterAction.countText, "123");
     assert.equal(watchLaterAction.nativeCountText, "1");
@@ -529,7 +529,7 @@ test("omits the current watch-later dock action without a native visual", () => 
           }
         ])
         .map((action) => action.kind),
-      [WatchActionKind.SHARE]
+      [WatchActionKind.SHARE, WatchActionKind.CACHE]
     );
 
     layout.watchLaterVisualSnapshot = [{ cloneNode: () => ({}) }];
@@ -541,7 +541,7 @@ test("omits the current watch-later dock action without a native visual", () => 
           }
         ])
         .map((action) => action.kind),
-      [WatchActionKind.SHARE, WatchActionKind.WATCH_LATER]
+      [WatchActionKind.SHARE, WatchActionKind.WATCH_LATER, WatchActionKind.CACHE]
     );
   } finally {
     window.location.href = previousHref;

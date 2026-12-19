@@ -3,6 +3,7 @@
 
   const { UiControl, PopupPanel } = window.__bibililiControls;
   const { UiLanguage, UiMessage, UiStrings } = window.__bibililiI18n;
+  const { CacheSettingsView } = window.__bibililiCache;
   const { PerformanceView, PerformanceWidget } = window.__bibililiPerformanceView;
   const { OperationHistoryView } = window.__bibililiOperationHistory;
   const {
@@ -319,7 +320,14 @@
       this.performanceView = new PerformanceView(document, options.performance);
       this.performanceWidget = new PerformanceWidget(document, options.performance);
       this.operationHistoryView = new OperationHistoryView(document, options.operationHistory);
+      this.cacheView = options.cache
+        ? new CacheSettingsView(document, {
+            ...options.cache,
+            onLayoutChange: () => { if (this.panel.isOpen) this.panel.position(); }
+          })
+        : null;
       this.panel = new PopupPanel(document, "bibilili-settings");
+      this.panel.onClose = () => this.syncCacheSurface();
       this.tab = SettingsTabPreference.read();
       this.preferences = SettingsPreference.defaults();
       this.enabled = true;
@@ -357,10 +365,15 @@
     toggle(anchor) {
       this.ensure();
       this.syncSelectedTab();
-      if (!this.panel.isOpen && this.tab === SettingsTab.PERFORMANCE) this.refreshPerformance();
+      const opening = !this.panel.isOpen;
+      if (opening && this.tab === SettingsTab.PERFORMANCE) this.refreshPerformance();
+      if (opening && this.tab === SettingsTab.CACHE && this.cacheView) {
+        this.cacheView.mount(this.panels.get(SettingsTab.CACHE));
+      }
       this.render();
-      if (!this.panel.isOpen) this.options.onOpen();
+      if (opening) this.options.onOpen();
       this.panel.toggle(anchor);
+      this.syncCacheSurface();
     }
 
     /** Builds stable rows once so reconciliation preserves focus and pointer input. */
@@ -387,6 +400,7 @@
         [SettingsTab.FEATURES, UiMessage.SETTINGS_FEATURES_LABEL],
         [SettingsTab.RAIL, UiMessage.SETTINGS_RAIL_LABEL],
         [SettingsTab.ACTIONS, UiMessage.SETTINGS_ACTION_BAR_LABEL],
+        [SettingsTab.CACHE, UiMessage.CACHE_LABEL],
         [SettingsTab.OPERATION_HISTORY, UiMessage.OPERATION_HISTORY_LABEL],
         [SettingsTab.PERFORMANCE, UiMessage.PERFORMANCE_LABEL]
       ]) {
@@ -649,7 +663,11 @@
       this.tab = tab;
       SettingsTabPreference.write(tab);
       if (tab === SettingsTab.PERFORMANCE) this.refreshPerformance();
+      if (tab === SettingsTab.CACHE && this.cacheView) {
+        this.cacheView.mount(this.panels.get(SettingsTab.CACHE));
+      }
       this.render();
+      this.syncCacheSurface();
       this.panel.position();
     }
 
@@ -659,8 +677,9 @@
         SETTINGS_VIEW_MODES.findIndex(({ kind }) => kind === viewMode);
     }
 
-    /** Optional tabs follow their feature switches independently of the Features view mode. */
+    /** Optional tabs follow their feature switches; Cache follows Fully fledged and Advanced views. */
     isTabAvailable(tab) {
+      if (tab === SettingsTab.CACHE) return this.includesViewMode(SettingsViewMode.FULLY_FLEDGED);
       if (tab === SettingsTab.OPERATION_HISTORY) return this.preferences.features.operationHistory;
       if (tab === SettingsTab.PERFORMANCE) return this.preferences.features.performance;
       return tab === SettingsTab.FEATURES || tab === SettingsTab.RAIL || tab === SettingsTab.ACTIONS;
@@ -686,7 +705,13 @@
         this.panels.get(this.tab)?.contains(focused));
       this.tab = SettingsTab.FEATURES;
       SettingsTabPreference.write(this.tab);
+      this.syncCacheSurface();
       if (moveFocus) this.tabs.get(this.tab)?.focus({ preventScroll: true });
+    }
+
+    /** Keeps Cache readiness checks active only while the Cache tab is open. */
+    syncCacheSurface() {
+      this.cacheView?.setActive(Boolean(this.panel.isOpen && this.tab === SettingsTab.CACHE));
     }
 
     /**
@@ -775,6 +800,10 @@
         this.options.renderIcon(kind, visual);
       }
       this.status.textContent = message(this.statusKey);
+      if (this.tab === SettingsTab.CACHE && this.cacheView) {
+        this.cacheView.mount(this.panels.get(SettingsTab.CACHE));
+        this.cacheView.render(this.language);
+      }
       if (this.tab === SettingsTab.OPERATION_HISTORY) {
         this.operationHistoryView.mount(this.panels.get(SettingsTab.OPERATION_HISTORY));
         this.operationHistoryView.render(this.language);
@@ -784,6 +813,7 @@
 
     /** Releases panel listeners and DOM when the content runtime stops. */
     destroy() {
+      this.cacheView?.destroy();
       this.panel.destroy();
       this.performanceWidget.destroy();
       this.button?.remove();
@@ -800,6 +830,7 @@
    * @property {(kind: string, visual: Element) => void} renderIcon Shared action visual renderer.
    * @property {PerformanceViewOptions} performance On-demand diagnostics operations.
    * @property {OperationHistoryViewOptions} operationHistory Recorded operations and their inverses.
+   * @property {CacheSettingsViewOptions} [cache] On-demand local cache settings and readiness controls.
    */
 
   window.__bibililiSettings = Object.freeze({ SettingsView });

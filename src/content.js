@@ -3,6 +3,8 @@
 
   const { DomProbe } = window.__bibililiDom;
   const { UiControl, PopupPanel } = window.__bibililiControls;
+  const { CacheJobState, CacheTarget } = window.__bibililiCacheClient;
+  const { CACHE_POPUP_ID, CacheController, CachePopupView } = window.__bibililiCache;
   const { SettingsView } = window.__bibililiSettings;
   const { OperationHistory, OperationKind } = window.__bibililiOperationHistory;
   const { RuntimePerformance, PerformanceCounter, PerformanceWork, ReconcileCause, DiscoveryStep, DiscoveryProfile } =
@@ -814,7 +816,8 @@
     COIN: "coin",
     FAVORITE: "favorite",
     SHARE: "share",
-    WATCH_LATER: "watch_later"
+    WATCH_LATER: "watch_later",
+    CACHE: "cache"
   });
 
   const SOURCE_LABEL_MESSAGE_NAMES = Object.freeze({
@@ -833,7 +836,8 @@
     [WatchActionKind.COIN]: UiMessage.WATCH_ACTION_COIN_LABEL,
     [WatchActionKind.FAVORITE]: UiMessage.WATCH_ACTION_FAVORITE_LABEL,
     [WatchActionKind.SHARE]: UiMessage.WATCH_ACTION_SHARE_LABEL,
-    [WatchActionKind.WATCH_LATER]: UiMessage.WATCH_LATER_ADD_LABEL
+    [WatchActionKind.WATCH_LATER]: UiMessage.WATCH_LATER_ADD_LABEL,
+    [WatchActionKind.CACHE]: UiMessage.WATCH_ACTION_CACHE_LABEL
   });
 
   UiStrings.configure({
@@ -980,7 +984,8 @@
     WatchActionKind.COIN,
     WatchActionKind.FAVORITE,
     WatchActionKind.SHARE,
-    WatchActionKind.WATCH_LATER
+    WatchActionKind.WATCH_LATER,
+    WatchActionKind.CACHE
   ]);
 
   /** Closed list-tool actions sharing placement preferences with watch actions. */
@@ -10522,6 +10527,10 @@
       this.onFavoriteAction = null;
       /** @type {FavoriteActionState | null} */
       this.favoriteActionState = null;
+      /** @type {CacheController | null} */
+      this.cacheController = null;
+      /** @type {CachePopupView | null} */
+      this.cachePopupView = null;
       this.onWatchLaterAdd = null;
       this.onWatchLaterDelete = null;
       this.onVideoCardNavigate = null;
@@ -10631,6 +10640,7 @@
     resetPageSession() {
       this.morePanel?.close(true);
       this.favoritesView?.panel.close();
+      this.cachePopupView?.close();
       this.closeSharePopover();
       this.browsePanel?.resetSession();
       this.rememberFavoriteRailPosition();
@@ -10688,6 +10698,7 @@
     releasePageOwnership() {
       this.document.removeEventListener("keydown", this.browseShortcutHandler, true);
       this.favoritesView?.destroy();
+      this.cachePopupView?.destroy();
       this.morePanel?.destroy();
       this.closeSharePopover();
       this.sharePanel?.destroy();
@@ -10846,6 +10857,7 @@
      */
     setLanguage(language) {
       this.language = UiStrings.normalizeLanguage(language);
+      this.cachePopupView?.setLanguage(this.language);
 
       if (!this.root) {
         return;
@@ -12075,8 +12087,9 @@
         const button = event.target.closest("button");
         // Favorite clicks keep More open until the single or double action resolves.
         if (button && button.dataset.watchActionKind !== WatchActionKind.FAVORITE) {
-          // Restore focus before forwarding a click that may open a native dialog.
-          this.morePanel.close(true);
+          // Restore focus before forwarding a click that may open a native dialog;
+          // Cache opens its own popup anchored to More, so avoid stealing focus first.
+          this.morePanel.close(button.dataset.watchActionKind !== WatchActionKind.CACHE);
         }
       }, true);
       this.morePanel.root.addEventListener("keydown", (event) => {
@@ -12086,6 +12099,7 @@
       this.dockUtilityGroup.className = "bibilili-dock-utilities";
       this.moreButton = UiControl.button(this.document, "bibilili-action-button", () => {
         this.favoritesView?.panel.close();
+        this.cachePopupView?.close();
         this.closeSharePopover();
         this.morePanel.toggle(this.moreButton);
       });
@@ -12168,7 +12182,7 @@
      * @param {Element} visual
      */
     renderSettingsIcon(kind, visual) {
-      if (RAIL_ACTION_ORDER.includes(kind)) {
+      if (kind === WatchActionKind.CACHE || RAIL_ACTION_ORDER.includes(kind)) {
         if (visual.dataset.iconKind !== kind) {
           visual.replaceChildren(UiControl.icon(this.document, kind));
           visual.dataset.iconKind = kind;
@@ -12217,6 +12231,7 @@
       this.morePanel?.close();
       this.settingsView?.panel?.close();
       this.favoritesView?.panel?.close();
+      this.cachePopupView?.close();
       this.closeSharePopover();
     }
 
@@ -12516,6 +12531,7 @@
         this.actionGroup.remove();
         UiControl.removeStaleButtons(this.actionButtons, availableKinds);
         this.closeSharePopover();
+        this.cachePopupView?.close();
         this.moreWatchGroup.hidden = true;
         return null;
       }
@@ -12548,6 +12564,7 @@
 
       UiControl.removeStaleButtons(this.actionButtons, availableKinds);
       this.syncSharePopover(availableKinds.has(WatchActionKind.SHARE));
+      if (!availableKinds.has(WatchActionKind.CACHE)) this.cachePopupView?.close();
       this.actionGroup.hidden = !previous;
       this.moreWatchGroup.hidden = !morePrevious;
       return this.actionGroup;
@@ -12566,9 +12583,30 @@
             ? this.currentWatchLaterAction(
                 actions.find((action) => action.kind === kind) ?? null
               )
-            : actions.find((action) => action.kind === kind)
+            : kind === WatchActionKind.CACHE
+              ? this.currentCacheAction()
+              : actions.find((action) => action.kind === kind)
         )
         .filter(Boolean);
+    }
+
+    /**
+     * Returns the extension-owned cache action for every playable watch route.
+     *
+     * @returns {WatchAction | null}
+     */
+    currentCacheAction() {
+      const target = CacheTarget.fromUrl(window.location.href);
+      if (!target) return null;
+      return {
+        kind: WatchActionKind.CACHE,
+        trigger: null,
+        visualSource: null,
+        countText: null,
+        countSelectors: [],
+        isActive: false,
+        cacheTarget: target
+      };
     }
 
     /**
@@ -12673,6 +12711,17 @@
       if (kind === WatchActionKind.SHARE) {
         this.bindShareButtonEvents(button);
       }
+      if (kind === WatchActionKind.CACHE) {
+        button.setAttribute("aria-haspopup", "dialog");
+        button.setAttribute("aria-expanded", "false");
+        button.setAttribute("aria-controls", CACHE_POPUP_ID);
+        const badge = this.document.createElement("span");
+        badge.className = "bibilili-cache-action-badge";
+        badge.setAttribute("aria-hidden", "true");
+        badge.append(UiControl.icon(this.document, "check"));
+        badge.hidden = true;
+        button.append(badge);
+      }
       this.actionButtons.set(kind, button);
       return button;
     }
@@ -12709,6 +12758,10 @@
         this.updateCurrentWatchLaterActionButton(button, action);
         return;
       }
+      if (action.kind === WatchActionKind.CACHE) {
+        this.updateCacheActionButton(button);
+        return;
+      }
 
       const visual = button.querySelector(".bibilili-action-native-visual");
       const count = button.querySelector(".bibilili-action-count");
@@ -12720,6 +12773,26 @@
     }
 
     /**
+     * Updates the extension-owned cache button's icon and status indicator in place.
+     *
+     * @param {HTMLButtonElement} button
+     */
+    updateCacheActionButton(button) {
+      const visual = button.querySelector(".bibilili-action-native-visual");
+      if (visual && visual.dataset.iconKind !== WatchActionKind.CACHE) {
+        visual.replaceChildren(UiControl.icon(this.document, WatchActionKind.CACHE));
+        visual.dataset.iconKind = WatchActionKind.CACHE;
+      }
+      this.syncWatchActionButtonState(button);
+    }
+
+    /** Refreshes the mounted cache watch action button from latest controller state. */
+    syncCacheActionButton() {
+      const button = this.actionButtons.get(WatchActionKind.CACHE);
+      if (button) this.syncWatchActionButtonState(button);
+    }
+
+    /**
      * Hides stale counts and pressed state from accessibility during navigation.
      * Account mutations retain their independent disabled state after reveal.
      *
@@ -12728,6 +12801,10 @@
      */
     syncWatchActionButtonState(button, action) {
       const kind = button.dataset.watchActionKind;
+      if (kind === WatchActionKind.CACHE) {
+        this.syncCacheWatchActionState(button);
+        return;
+      }
       const key = button.dataset.bibililiWatchLaterAddKey;
       const favorite = kind === WatchActionKind.FAVORITE &&
         this.favoriteActionState?.pageKey === SourceAdapter.currentWatchRouteKey()
@@ -12749,6 +12826,74 @@
       } else {
         button.removeAttribute("aria-pressed");
       }
+    }
+
+    /**
+     * Reflects current-video cache status on the cache button.
+     * Active job progress takes precedence over a completed cached entry.
+     *
+     * @param {HTMLButtonElement} button
+     */
+    syncCacheWatchActionState(button) {
+      const count = button.querySelector(".bibilili-action-count");
+      const badge = button.querySelector(".bibilili-cache-action-badge");
+      const match = !this.isVideoLoading && this.cacheController
+        ? this.cacheController.currentRouteMatch() : null;
+      const activeJob = match?.activeJob ?? null;
+      const completedEntry = !activeJob ? (match?.completedEntry ?? null) : null;
+      let countText = "";
+      let stateLabel = null;
+
+      if (activeJob) {
+        button.dataset.cacheState = "active";
+        const label = CacheController.jobStateLabel(activeJob.state, this.language);
+        if (activeJob.state === CacheJobState.DOWNLOADING) {
+          const pct = Number.isFinite(activeJob.progress) ? Math.round(activeJob.progress) : 0;
+          countText = `${pct}%`;
+          stateLabel = `${label} ${pct}%`;
+        } else {
+          countText = label;
+          stateLabel = label;
+        }
+      } else if (completedEntry) {
+        button.dataset.cacheState = "cached";
+        stateLabel = completedEntry.actualQuality
+          ? UiStrings.message(UiMessage.CACHE_CACHED_SUMMARY, this.language, [completedEntry.actualQuality])
+          : UiStrings.message(UiMessage.CACHE_CACHED_LABEL, this.language);
+      } else {
+        button.dataset.cacheState = "idle";
+      }
+
+      if (badge) badge.hidden = !completedEntry;
+      if (count) {
+        count.textContent = countText;
+        count.hidden = !countText;
+      }
+      button.disabled = this.isVideoLoading;
+      button.setAttribute("aria-busy", String(Boolean(this.isVideoLoading)));
+      button.setAttribute("aria-expanded", String(Boolean(this.cachePopupView?.isOpen)));
+      UiControl.setLabel(button, UiStrings.watchActionButtonLabel(
+        WatchActionKind.CACHE,
+        this.isVideoLoading ? null : stateLabel,
+        this.language
+      ));
+      button.removeAttribute("aria-pressed");
+    }
+
+    /** Returns the visible launcher anchor for the cache popup (button on bar, or More). */
+    cacheAnchor() {
+      const button = this.actionButtons.get(WatchActionKind.CACHE);
+      if (button?.parentElement === this.actionGroup) return button;
+      if (this.moreButton?.isConnected && !this.moreButton.hidden) return this.moreButton;
+      return button ?? null;
+    }
+
+    /** Toggles the nonmodal cache popup above its active launcher. */
+    toggleCachePopup() {
+      const anchor = this.cacheAnchor();
+      if (!anchor || !this.cachePopupView) return;
+      this.cachePopupView.toggle(anchor);
+      this.syncCacheActionButton();
     }
 
     /**
@@ -13004,6 +13149,11 @@
 
       if (kind === WatchActionKind.WATCH_LATER) {
         this.handleCurrentWatchLaterAddClick();
+        return;
+      }
+
+      if (kind === WatchActionKind.CACHE) {
+        this.toggleCachePopup();
         return;
       }
 
@@ -15991,6 +16141,38 @@
         }
       });
       this.layout.favoritesView = this.favoritesView;
+      this.currentAllSources = [];
+      /** @type {(() => void) | null} Hook populated by Phase 3 Cache Panel overlay. */
+      this.onOpenCachePanel = null;
+      this.cacheController = new CacheController({
+        getPreferences: () => this.preferences,
+        onPreferencesChange: (preferences) => this.setPreferences(preferences),
+        getContext: () => {
+          const sources = this.currentAllSources.length
+            ? this.currentAllSources : this.layout.currentSources;
+          return {
+            href: window.location.href,
+            title: this.layout.currentTitle ?? null,
+            uploader: this.layout.currentUploader?.name ?? null,
+            partsItems: sources.find((source) => source.kind === SourceKind.PARTS)?.items ?? [],
+            collectionItems: sources.find((source) => source.kind === SourceKind.COLLECTION)?.items ?? []
+          };
+        },
+        onOpenPanel: () => this.openCachePanel(),
+        onChange: () => this.layout.syncCacheActionButton()
+      });
+      this.cachePopupView = new CachePopupView(document, {
+        controller: this.cacheController,
+        onOpen: () => {
+          this.settingsView?.panel.close();
+          this.layout.morePanel?.close();
+          this.layout.closeSharePopover();
+          this.favoritesView.panel.close();
+        },
+        onClose: () => this.layout.syncCacheActionButton()
+      });
+      this.layout.cacheController = this.cacheController;
+      this.layout.cachePopupView = this.cachePopupView;
       this.settingsView = new SettingsView(document, {
         sources: SOURCE_ORDER.map((kind) => ({ kind, message: SOURCE_LABEL_MESSAGE_NAMES[kind] })),
         actionGroups: [
@@ -16004,6 +16186,11 @@
         ],
         onChange: (preferences) => this.setPreferences(preferences),
         onEnabledChange: (enabled) => this.setEnabled(enabled),
+        cache: {
+          controller: this.cacheController,
+          getPreferences: () => this.preferences,
+          onPreferencesChange: (preferences) => this.setPreferences(preferences)
+        },
         operationHistory: {
           store: this.operationHistory,
           onLimitChange: (limit) => this.setPreferences({ ...this.preferences, operationHistoryLimit: limit }),
@@ -16023,6 +16210,7 @@
           this.layout.morePanel?.close();
           this.layout.closeSharePopover();
           this.favoritesView.panel.close();
+          this.cachePopupView.close();
         },
         renderIcon: (kind, visual) => this.layout.renderSettingsIcon(kind, visual)
       });
@@ -16114,6 +16302,8 @@
       }
       this.settingsView.destroy();
       this.favoritesView.destroy();
+      this.cachePopupView.dispose();
+      this.cacheController.destroy();
       if (this.readyHandler) {
         this.document.removeEventListener("DOMContentLoaded", this.readyHandler);
         this.readyHandler = null;
@@ -16152,7 +16342,9 @@
      * Clears rendered page state without changing observers or activation.
      */
     clearRenderedPageState() {
+      this.currentAllSources = [];
       this.discovery.sourceItems.clear();
+      this.cachePopupView.close();
       this.clearFavoriteActionState();
       this.navigation.cancel();
       this.videoLoading.cancel();
@@ -16338,6 +16530,8 @@
         this.operationHistory.visit(window.location.href, regions.title);
       }
       regions.sources = sources;
+      this.currentAllSources = sources;
+      this.cachePopupView.setLanguage(language);
       const sourceRouteState = this.nextPageSourceRouteState;
       const mountedComments = this.layout.currentMountedComments();
 
@@ -16609,6 +16803,7 @@
         return false;
       }
 
+      this.currentAllSources = [];
       this.discovery.sourceItems.clear();
       this.performanceMonitor.finishWaiting("route_change");
       this.performanceMonitor.event("route_change");
@@ -16862,7 +17057,10 @@
         previous.sourceOrder.some((kind, index) => kind !== this.preferences.sourceOrder[index]);
       const saved = !persist || SettingsPreference.write(this.preferences);
       this.applyFeaturePreferences();
-      this.settingsView.update(this.preferences, this.enabled, this.resolveUiLanguage());
+      const language = this.resolveUiLanguage();
+      this.settingsView.update(this.preferences, this.enabled, language);
+      this.cachePopupView.setLanguage(language);
+      this.layout.syncCacheActionButton();
       if (persist) this.settingsView.showSaveResult(saved);
       if (!runtimeChanged && !railPresentationChanged) return;
       if (runtimeChanged) this.refreshAccountSources();
@@ -17088,6 +17286,7 @@
       if (!this.enabled || !this.preferences.sources[SourceKind.FAVORITES]) return;
       this.settingsView.panel.close();
       this.layout.morePanel?.close();
+      this.cachePopupView.close();
       this.layout.closeSharePopover();
       await this.accountSources.loadFavoriteFolderDirectory(true);
       if (request !== this.favoriteOpenSequence || !this.enabled ||
@@ -17097,6 +17296,12 @@
         this.favoritesView.panel.close(true);
         this.selectFavoriteFolder(folderId);
       }
+    }
+
+    /** Opens the full Cache Panel overlay when registered by the panel module. */
+    openCachePanel() {
+      this.layout.closeExtensionPopups();
+      return Boolean(this.onOpenCachePanel?.());
     }
 
     /** Selects a folder immediately, then lets the shared account completion reconcile it. */

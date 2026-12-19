@@ -63,6 +63,9 @@ function mountFixture(t) {
       element.style.setProperty = (name, value) => { element.style[name] = value; };
       return element;
     },
+    createElementNS(_namespace, tagName) {
+      return document.createElement(tagName);
+    },
     querySelectorAll: () => [],
     addEventListener() {},
     removeEventListener() {}
@@ -350,7 +353,7 @@ test("counted buttons stay covered until refreshed data and comments can paint t
   const f = watchActionLoadingFixture(t);
   const { controller, layout, document, player, comments, regions, sourceButton, paintFrame, runTimers } = f;
   const buttons = [...layout.actionButtons.values()];
-  assert.equal(buttons.length, 5);
+  assert.equal(buttons.length, 6);
   const video = document.createElement("video");
   video.readyState = 2;
   player.append(video);
@@ -387,7 +390,10 @@ test("counted buttons stay covered until refreshed data and comments can paint t
     const kind = button.dataset.watchActionKind;
     assert.equal(button.disabled, false);
     assert.equal(button.getAttribute("aria-busy"), "false");
-    assert.equal(button.getAttribute("aria-label"), `${kind}: ${kind === WatchActionKind.WATCH_LATER ? "77" : "987"}`);
+    assert.equal(
+      button.getAttribute("aria-label"),
+      kind === WatchActionKind.CACHE ? kind : `${kind}: ${kind === WatchActionKind.WATCH_LATER ? "77" : "987"}`
+    );
     assert.equal(button.querySelectorAll(".bibilili-loading-view").length, 1);
   }
   assert.equal(buttons[0].getAttribute("aria-pressed"), "true");

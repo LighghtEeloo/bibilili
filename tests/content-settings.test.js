@@ -153,15 +153,15 @@ test("view modes reveal settings progressively while retaining feature values an
   const refreshes = controller.refreshAccountSources.mock.callCount();
   const fullInputs = ["description", "thumbnails", "inPageNavigation", "favoriteToSelectedFolder", "operationHistory"];
   select.focus();
-  for (const [viewMode, expectedInputs] of [
-    [SettingsViewMode.FULLY_FLEDGED, fullInputs],
-    [SettingsViewMode.ADVANCED, [...fullInputs, "performance"]],
-    [SettingsViewMode.CONCISE, ["description", "inPageNavigation"]]
+  for (const [viewMode, expectedInputs, expectedTabs] of [
+    [SettingsViewMode.FULLY_FLEDGED, fullInputs, ["features", "rail", "actions", "cache", "operation_history", "performance"]],
+    [SettingsViewMode.ADVANCED, [...fullInputs, "performance"], ["features", "rail", "actions", "cache", "operation_history", "performance"]],
+    [SettingsViewMode.CONCISE, ["description", "inPageNavigation"], ["features", "rail", "actions", "operation_history", "performance"]]
   ]) {
     select.value = viewMode;
     select.dispatch("change");
     assert.deepEqual(visibleInputs(), expectedInputs);
-    assert.deepEqual(visibleTabs(), ["features", "rail", "actions", "operation_history", "performance"]);
+    assert.deepEqual(visibleTabs(), expectedTabs);
     assert.deepEqual(SettingsPreference.read(), { ...saved, viewMode });
     assert.equal(document.activeElement, select);
     assert.equal(view.viewModeSelect, select);
@@ -195,7 +195,9 @@ test("view mode changes preserve other tabs, focus, keyboard navigation, and sav
       assert.equal(document.activeElement, control);
       assert.equal(isSettingsControlVisible(view, control), true);
       assert.equal(isSettingsControlVisible(view, view.viewModeSelect), false);
-      assert.ok([...view.tabs.values()].every((button) => !button.hidden));
+      for (const [key, button] of view.tabs) {
+        assert.equal(button.hidden, key === "cache" && viewMode === SettingsViewMode.CONCISE);
+      }
     }
   }
 
@@ -293,14 +295,16 @@ test("unavailable Performance tabs are skipped by keyboard navigation and saved 
   view.selectTab("actions");
   const key = (value) => view.tabs.get(view.tab).dispatch("keydown", { key: value, preventDefault() {} });
   key("ArrowRight");
+  assert.equal(view.tab, "cache");
+  key("ArrowRight");
   assert.equal(view.tab, "features");
   key("ArrowLeft");
-  assert.equal(view.tab, "actions");
+  assert.equal(view.tab, "cache");
   key("Home");
   key("End");
-  assert.equal(view.tab, "actions");
+  assert.equal(view.tab, "cache");
   view.selectTab("performance");
-  assert.equal(view.tab, "actions");
+  assert.equal(view.tab, "cache");
   assert.equal(view.performanceView.status, undefined);
 
   global.__bibililiStorageState.SettingsTabPreference.write("performance");
@@ -339,6 +343,8 @@ test("available settings tabs support roving keyboard focus and persisted select
   assert.equal(view.tab, "rail");
   key("ArrowRight");
   assert.equal(view.tab, "actions");
+  key("ArrowRight");
+  assert.equal(view.tab, "cache");
   key("ArrowRight");
   assert.equal(view.tab, "performance");
   assert.equal(document.activeElement, view.tabs.get("performance"));
