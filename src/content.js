@@ -41,6 +41,8 @@
   const FLOATING_TOGGLE_ROOT_ID = "bibilili-toggle-root";
   const LOADING_COVER_ID = "bibilili-loading-cover";
   const LIST_RAIL_ID = "bibilili-list-rail";
+  const SHARE_POPOVER_ID = "bibilili-share-options";
+  const SHARE_POPOVER_CLOSE_DELAY_MS = 160;
   const BROWSE_PANEL_ID = "bibilili-browse-panel";
   const BROWSE_SEARCH_INPUT_ID = "bibilili-browse-search-input";
   const BROWSE_GRID_ID = "bibilili-browse-grid";
@@ -10406,6 +10408,10 @@
       this.resetLayoutState();
       /** Bound document listener for the browse panel's find shortcut. */
       this.browseShortcutHandler = (event) => this.handleBrowseShortcut(event);
+      /** Bound media listener keeping the open share popover timestamp live. */
+      this.shareTimeUpdateHandler = () => {
+        if (this.currentPlaybackSeconds() !== this.shareTimestampSeconds) this.syncSharePopover();
+      };
     }
 
     /**
@@ -10445,6 +10451,12 @@
       this.morePanel = null;
       this.moreWatchGroup = null;
       this.moreRailGroup = null;
+      this.sharePanel = null;
+      this.shareTimestampButton = null;
+      this.shareTimestampLabel = null;
+      this.shareTimestampSeconds = null;
+      this.shareCloseTimer = null;
+      this.shareMedia = null;
       this.dockUtilityGroup = null;
       this.moreButton = null;
       this.settingsButton = null;
@@ -10619,6 +10631,7 @@
     resetPageSession() {
       this.morePanel?.close(true);
       this.favoritesView?.panel.close();
+      this.closeSharePopover();
       this.browsePanel?.resetSession();
       this.rememberFavoriteRailPosition();
       LayoutRoot.clearNativeOverlayLift(this.document);
@@ -10676,6 +10689,9 @@
       this.document.removeEventListener("keydown", this.browseShortcutHandler, true);
       this.favoritesView?.destroy();
       this.morePanel?.destroy();
+      this.closeSharePopover();
+      this.sharePanel?.destroy();
+      this.sharePanel = this.shareTimestampButton = this.shareTimestampLabel = null;
       this.browsePanel?.destroy();
       this.browsePanel = null;
       this.setVideoLoading(false);
@@ -10853,6 +10869,7 @@
         "aria-label",
         UiStrings.message(UiMessage.VIDEO_LISTS_LABEL, this.language)
       );
+      this.syncSharePopover();
       this.actionGroup?.setAttribute(
         "aria-label",
         UiStrings.message(UiMessage.WATCH_ACTIONS_LABEL, this.language)
@@ -11105,6 +11122,7 @@
      */
     setVideoLoading(loading) {
       this.isVideoLoading = loading;
+      if (loading) this.closeSharePopover();
       this.root?.classList.toggle(VIDEO_LOADING_CLASS, loading);
       this.setVideoLoadingPaused(loading && this.isVideoLoadingPaused);
       for (const button of this.actionButtons.values()) {
@@ -12061,10 +12079,14 @@
           this.morePanel.close(true);
         }
       }, true);
+      this.morePanel.root.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !event.isComposing) this.closeSharePopover();
+      });
       this.dockUtilityGroup = this.document.createElement("div");
       this.dockUtilityGroup.className = "bibilili-dock-utilities";
       this.moreButton = UiControl.button(this.document, "bibilili-action-button", () => {
         this.favoritesView?.panel.close();
+        this.closeSharePopover();
         this.morePanel.toggle(this.moreButton);
       });
       this.moreButton.append(UiControl.icon(this.document, "more"));
@@ -12195,6 +12217,7 @@
       this.morePanel?.close();
       this.settingsView?.panel?.close();
       this.favoritesView?.panel?.close();
+      this.closeSharePopover();
     }
 
     /**
@@ -12492,6 +12515,7 @@
       if (orderedActions.length === 0) {
         this.actionGroup.remove();
         UiControl.removeStaleButtons(this.actionButtons, availableKinds);
+        this.closeSharePopover();
         this.moreWatchGroup.hidden = true;
         return null;
       }
@@ -12523,6 +12547,7 @@
       }
 
       UiControl.removeStaleButtons(this.actionButtons, availableKinds);
+      this.syncSharePopover(availableKinds.has(WatchActionKind.SHARE));
       this.actionGroup.hidden = !previous;
       this.moreWatchGroup.hidden = !morePrevious;
       return this.actionGroup;
@@ -12645,6 +12670,9 @@
       });
       loading.setAttribute("aria-hidden", "true");
       button.append(loading);
+      if (kind === WatchActionKind.SHARE) {
+        this.bindShareButtonEvents(button);
+      }
       this.actionButtons.set(kind, button);
       return button;
     }
@@ -12969,6 +12997,7 @@
       );
 
       if (kind === WatchActionKind.SHARE) {
+        this.closeSharePopover();
         this.copyCurrentWatchUrl();
         return;
       }
@@ -13406,15 +13435,190 @@
     }
 
     /**
-     * Copies the clean current watch URL for the dock share action.
+     * Copies the clean current watch URL, optionally starting at `timeSeconds`.
+     *
+     * @param {number | null} [timeSeconds]
+     * @param {HTMLElement} [container]
      */
-    copyCurrentWatchUrl() {
-      const shareUrl =
-        BilibiliRoute.shareUrlFor(window.location.href) ?? window.location.href;
+    copyCurrentWatchUrl(timeSeconds = null, container = this.root ?? this.document.body) {
+      let shareUrl = BilibiliRoute.shareUrlFor(window.location.href, undefined, timeSeconds);
+      if (!shareUrl) {
+        try {
+          const url = new URL(window.location.href);
+          if (Number.isFinite(timeSeconds) && timeSeconds >= 0) {
+            url.searchParams.set("t", String(Math.floor(timeSeconds)));
+          }
+          shareUrl = url.href;
+        } catch (_error) {
+          shareUrl = window.location.href;
+        }
+      }
+      LayoutRoot.copyTextToClipboard(this.document, shareUrl, container).catch(() => undefined);
+    }
 
-      LayoutRoot.copyTextToClipboard(this.document, shareUrl).catch(
-        () => undefined
+    /** Attaches hover and keyboard triggers for the timestamped share popover. */
+    bindShareButtonEvents(button) {
+      button.setAttribute("aria-controls", SHARE_POPOVER_ID);
+      button.setAttribute("aria-expanded", "false");
+      button.addEventListener("pointerenter", (event) => {
+        if (event.pointerType !== "touch") this.openSharePopover(button);
+      });
+      button.addEventListener("pointerleave", (event) => {
+        if (event.pointerType !== "touch") this.scheduleSharePopoverClose();
+      });
+      button.addEventListener("focus", () => {
+        if (!this.sharePanel?.restoringFocus && button.matches?.(":focus-visible")) {
+          this.openSharePopover(button);
+        }
+      });
+      button.addEventListener("blur", (event) => {
+        if (!this.sharePanel?.root?.contains(event.relatedTarget)) this.scheduleSharePopoverClose();
+      });
+      button.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          event.preventDefault();
+          this.openSharePopover(button, { focus: true });
+        }
+      });
+    }
+
+    /** Creates the share hover popover once; its button survives reopenings. */
+    ensureSharePopover() {
+      if (this.sharePanel) return;
+      this.sharePanel = new PopupPanel(this.document, "bibilili-share-popup");
+      this.sharePanel.onClose = () => {
+        this.clearShareCloseTimer();
+        this.setShareMedia(null);
+        this.shareTimestampSeconds = null;
+      };
+      this.sharePanel.ensure();
+      const root = this.sharePanel.root;
+      root.id = SHARE_POPOVER_ID;
+      root.addEventListener("pointerenter", () => this.clearShareCloseTimer());
+      root.addEventListener("pointerleave", (event) => {
+        if (event.pointerType !== "touch") this.scheduleSharePopoverClose();
+      });
+      root.addEventListener("focusout", (event) => {
+        if (!root.contains(event.relatedTarget) && event.relatedTarget !== this.sharePanel.anchor) {
+          this.scheduleSharePopoverClose();
+        }
+      });
+      this.shareTimestampButton = UiControl.button(
+        this.document,
+        "bibilili-action-button bibilili-share-timestamp-button",
+        (event) => {
+          if (this.isVideoLoading) return;
+          const seconds = this.shareTimestampSeconds ?? this.currentPlaybackSeconds();
+          if (seconds !== null) this.copyCurrentWatchUrl(seconds, root);
+          const fromKeyboard = event?.detail === 0;
+          this.closeSharePopover(fromKeyboard);
+          this.morePanel?.close(fromKeyboard);
+        }
       );
+      this.shareTimestampLabel = this.document.createElement("span");
+      this.shareTimestampButton.append(UiControl.icon(this.document, "clock"), this.shareTimestampLabel);
+      root.append(this.shareTimestampButton);
+    }
+
+    /** Opens or updates the timestamped share popover for the share button. */
+    openSharePopover(button, { focus = false } = {}) {
+      if (this.isVideoLoading || button.disabled || !button.isConnected) return;
+      const media = this.playerNode?.querySelector(PLAYER_MEDIA_SELECTOR) ?? null;
+      const seconds = this.currentPlaybackSeconds(media);
+      if (seconds === null) return;
+      this.clearShareCloseTimer();
+      this.ensureSharePopover();
+      this.shareTimestampSeconds = seconds;
+      this.setShareMedia(media);
+      this.renderSharePopover(button);
+      if (!this.sharePanel.isOpen) {
+        this.sharePanel.open(button, { focus });
+      } else {
+        this.sharePanel.anchor = button;
+        this.sharePanel.position();
+        if (focus) this.shareTimestampButton.focus();
+      }
+    }
+
+    /** Updates the share popover placement, text, and accessible labels. */
+    renderSharePopover(button = this.actionButtons.get(WatchActionKind.SHARE)) {
+      if (!this.sharePanel?.root || this.shareTimestampSeconds === null) return;
+      const inMore = Boolean(button && this.morePanel?.root?.contains(button));
+      this.sharePanel.centerAnchor = !inMore;
+      this.sharePanel.sideAnchor = inMore ? this.morePanel.root : null;
+      const text = UiStrings.message(
+        UiMessage.WATCH_ACTION_COPY_TIMESTAMP_LABEL,
+        this.language,
+        [LayoutRoot.formatPlaybackTime(this.shareTimestampSeconds)]
+      );
+      LayoutRoot.setStableText(this.shareTimestampLabel, text);
+      UiControl.setLabel(this.shareTimestampButton, text);
+      this.sharePanel.root.setAttribute(
+        "aria-label",
+        UiStrings.watchActionLabel(WatchActionKind.SHARE, this.language)
+      );
+    }
+
+    /** Reconciles an open share popover after playback, language, or bar updates. */
+    syncSharePopover(hasShare = true) {
+      if (!this.sharePanel?.isOpen) return;
+      const share = this.actionButtons.get(WatchActionKind.SHARE);
+      const inClosedMore = Boolean(share && this.morePanel?.root?.contains(share) && !this.morePanel.isOpen);
+      const seconds = this.currentPlaybackSeconds();
+      if (!hasShare || !share?.isConnected || share.disabled || inClosedMore || seconds === null) {
+        this.closeSharePopover();
+        return;
+      }
+      this.shareTimestampSeconds = seconds;
+      this.renderSharePopover(share);
+      this.sharePanel.position();
+    }
+
+    /** Schedules hover dismissal after leaving the share button or popover. */
+    scheduleSharePopoverClose() {
+      if (!this.sharePanel?.isOpen) return;
+      this.clearShareCloseTimer();
+      this.shareCloseTimer = window.setTimeout(() => {
+        this.shareCloseTimer = null;
+        this.closeSharePopover();
+      }, SHARE_POPOVER_CLOSE_DELAY_MS);
+    }
+
+    /** Cancels any pending hover dismissal timer. */
+    clearShareCloseTimer() {
+      if (this.shareCloseTimer === null) return;
+      window.clearTimeout(this.shareCloseTimer);
+      this.shareCloseTimer = null;
+    }
+
+    /** Closes the share popover and releases its pending timer and media listener. */
+    closeSharePopover(restoreFocus = false) {
+      this.clearShareCloseTimer();
+      this.sharePanel?.close(restoreFocus);
+    }
+
+    /** Attaches or detaches live playback listeners for the open share popover. */
+    setShareMedia(media) {
+      if (this.shareMedia === media) return;
+      for (const type of ["timeupdate", "seeked"]) {
+        this.shareMedia?.removeEventListener(type, this.shareTimeUpdateHandler);
+        media?.addEventListener(type, this.shareTimeUpdateHandler);
+      }
+      this.shareMedia = media;
+    }
+
+    /** Returns the current player position in whole seconds when exposed. */
+    currentPlaybackSeconds(media = this.playerNode?.querySelector(PLAYER_MEDIA_SELECTOR)) {
+      const time = media?.currentTime;
+      return Number.isFinite(time) && time >= 0 ? Math.floor(time) : null;
+    }
+
+    /** Formats a whole-second playback offset as `MM:SS` or `H:MM:SS`. */
+    static formatPlaybackTime(totalSeconds) {
+      const pad = (value) => String(value).padStart(2, "0");
+      const hours = Math.floor(totalSeconds / 3600);
+      const mmss = `${pad(Math.floor((totalSeconds % 3600) / 60))}:${pad(totalSeconds % 60)}`;
+      return hours > 0 ? `${hours}:${mmss}` : mmss;
     }
 
     /**
@@ -15817,6 +16021,7 @@
         },
         onOpen: () => {
           this.layout.morePanel?.close();
+          this.layout.closeSharePopover();
           this.favoritesView.panel.close();
         },
         renderIcon: (kind, visual) => this.layout.renderSettingsIcon(kind, visual)
@@ -16883,6 +17088,7 @@
       if (!this.enabled || !this.preferences.sources[SourceKind.FAVORITES]) return;
       this.settingsView.panel.close();
       this.layout.morePanel?.close();
+      this.layout.closeSharePopover();
       await this.accountSources.loadFavoriteFolderDirectory(true);
       if (request !== this.favoriteOpenSequence || !this.enabled ||
           !this.preferences.sources[SourceKind.FAVORITES] || !this.favoritesView.panel.isOpen) return;

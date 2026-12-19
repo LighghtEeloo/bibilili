@@ -142,6 +142,13 @@
       this.anchor = null;
       /** @type {HTMLElement | null} Element whose left edge the panel follows instead of the anchor's right edge. */
       this.startAnchor = null;
+      /** @type {boolean} Centers the panel horizontally over its anchor when no start or side anchor is set. */
+      this.centerAnchor = false;
+      /** @type {HTMLElement | null} Containing panel beside which this panel sits instead of above its anchor. */
+      this.sideAnchor = null;
+      /** @type {(() => void) | null} Optional cleanup run when the panel closes. */
+      this.onClose = null;
+      this.restoringFocus = false;
       this.outsideHandler = (event) => {
         if (!this.root.contains(event.target) && !this.anchor?.contains(event.target)) {
           this.close(false);
@@ -183,8 +190,12 @@
       else this.open(anchor);
     }
 
-    /** Opens the panel and focuses its first available control. @param {HTMLElement} anchor */
-    open(anchor) {
+    /**
+     * Opens the panel and optionally focuses its first available control.
+     * @param {HTMLElement} anchor
+     * @param {{ focus?: boolean }} [options]
+     */
+    open(anchor, { focus = true } = {}) {
       this.ensure();
       this.anchor = anchor;
       if (!this.root.isConnected) this.document.body.append(this.root);
@@ -194,22 +205,32 @@
       this.document.addEventListener("pointerdown", this.outsideHandler, true);
       this.document.addEventListener("keydown", this.escapeHandler);
       window.addEventListener("resize", this.resizeHandler);
-      this.root.querySelector("button:not(:disabled), input:not(:disabled)")?.focus();
+      if (focus) this.root.querySelector("button:not(:disabled), input:not(:disabled)")?.focus();
     }
 
-    /** Clamps the panel above its anchor within the visible viewport. */
+    /** Clamps the panel above or beside its anchor within the visible viewport. */
     position() {
       if (!this.isOpen) return;
       const rect = this.anchor?.isConnected ? this.anchor.getBoundingClientRect() : null;
       const width = this.document.documentElement.clientWidth;
       const height = this.document.documentElement.clientHeight;
+      const clamp = (value, max) => `${Math.max(POPUP_GAP, Math.min(value, max - POPUP_GAP))}px`;
       this.root.style.maxHeight = `${Math.max(0, height - 2 * POPUP_GAP)}px`;
       const panel = this.root.getBoundingClientRect();
+      const side = this.sideAnchor?.isConnected ? this.sideAnchor.getBoundingClientRect() : null;
+      if (side && rect) {
+        const onLeft = side.left - panel.width - POPUP_GAP >= POPUP_GAP;
+        this.root.dataset.placement = onLeft ? "left" : "right";
+        this.root.style.left = clamp(onLeft ? side.left - panel.width - POPUP_GAP : side.right + POPUP_GAP, width - panel.width);
+        this.root.style.top = clamp(rect.top + (rect.height - panel.height) / 2, height - panel.height);
+        return;
+      }
+      delete this.root.dataset.placement;
       const start = this.startAnchor?.isConnected ? this.startAnchor.getBoundingClientRect().left : null;
-      this.root.style.left = `${Math.max(POPUP_GAP,
-        Math.min(start ?? (rect?.right ?? width) - panel.width, width - panel.width - POPUP_GAP))}px`;
-      this.root.style.top = `${Math.max(POPUP_GAP,
-        Math.min((rect?.top ?? height) - panel.height - POPUP_GAP, height - panel.height - POPUP_GAP))}px`;
+      const idealLeft = start ?? (this.centerAnchor && rect
+        ? rect.left + (rect.width - panel.width) / 2 : (rect?.right ?? width) - panel.width);
+      this.root.style.left = clamp(idealLeft, width - panel.width);
+      this.root.style.top = clamp((rect?.top ?? height) - panel.height - POPUP_GAP, height - panel.height);
     }
 
     /** Dismisses without removing controls. @param {boolean} [restoreFocus] */
@@ -220,7 +241,15 @@
       this.document.removeEventListener("pointerdown", this.outsideHandler, true);
       this.document.removeEventListener("keydown", this.escapeHandler);
       window.removeEventListener("resize", this.resizeHandler);
-      if (restoreFocus && this.anchor?.isConnected) this.anchor.focus();
+      this.onClose?.();
+      if (restoreFocus && this.anchor?.isConnected) {
+        this.restoringFocus = true;
+        try {
+          this.anchor.focus();
+        } finally {
+          this.restoringFocus = false;
+        }
+      }
     }
 
     /** Removes only the owned panel and its global listeners. */

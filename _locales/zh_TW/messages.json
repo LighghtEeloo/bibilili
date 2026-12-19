@@ -103,6 +103,16 @@
     "message": "複製連結",
     "description": "Accessible label for the dock share action that copies the current watch URL."
   },
+  "watchActionCopyTimestampLabel": {
+    "message": "精準空降 $TIME$",
+    "description": "Button label for copying the current watch URL starting at the displayed playback time.",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "01:23"
+      }
+    }
+  },
   "uploaderLabel": {
     "message": "UP 主：$NAME$",
     "description": "Accessible label for the dock uploader summary.",

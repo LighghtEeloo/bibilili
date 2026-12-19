@@ -3760,6 +3760,55 @@ label.bibilili-settings-row,
   font-size: 12px;
 }
 
+.bibilili-share-popup {
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  overflow: visible;
+}
+
+/* Hover bridge spanning the gap between the share button and its popover. */
+.bibilili-share-popup::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto 0;
+  height: 10px;
+}
+
+.bibilili-share-popup[data-placement="left"]::after,
+.bibilili-share-popup[data-placement="right"]::after {
+  width: 10px;
+  height: auto;
+}
+
+.bibilili-share-popup[data-placement="left"]::after { inset: 0 auto 0 100%; }
+.bibilili-share-popup[data-placement="right"]::after { inset: 0 100% 0 auto; }
+
+.bibilili-share-timestamp-button {
+  width: auto;
+  height: 32px;
+  padding: 0 10px;
+  gap: 6px;
+  border: 0;
+  color: var(--bibilili-text);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.bibilili-share-timestamp-button:hover {
+  border-color: transparent;
+  background: var(--bibilili-panel);
+}
+
+.bibilili-share-timestamp-button > .bibilili-local-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.bibilili-popup .bibilili-share-timestamp-button:focus-visible {
+  outline-offset: -2px;
+}
+
 
 @media (pointer: coarse) {
   .bibilili-operation-history-button {
@@ -3778,7 +3827,8 @@ label.bibilili-settings-row,
   .bibilili-operation-history-clear,
   .bibilili-operation-history-filter,
   .bibilili-operation-history-size-choice,
-  .bibilili-more-popup .bibilili-action-button {
+  .bibilili-more-popup .bibilili-action-button,
+  .bibilili-share-timestamp-button {
     min-height: 44px;
   }
 
