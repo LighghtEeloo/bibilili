@@ -5,6 +5,7 @@
   const { UiControl, PopupPanel } = window.__bibililiControls;
   const { CacheJobState, CacheTarget } = window.__bibililiCacheClient;
   const { CACHE_POPUP_ID, CacheController, CachePopupView } = window.__bibililiCache;
+  const { CachePanel } = window.__bibililiCachePanel;
   const { SettingsView } = window.__bibililiSettings;
   const { OperationHistory, OperationKind } = window.__bibililiOperationHistory;
   const { RuntimePerformance, PerformanceCounter, PerformanceWork, ReconcileCause, DiscoveryStep, DiscoveryProfile } =
@@ -10406,6 +10407,10 @@
       this.preferences = SettingsPreference.read();
       this.settingsView = null;
       this.favoritesView = null;
+      /** @type {CacheController | null} */
+      this.cacheController = null;
+      /** @type {CachePopupView | null} */
+      this.cachePopupView = null;
       /** @type {((source: VideoListSource) => Promise<VideoListSource | null>) | null} */
       this.onBrowseScan = null;
       this.movedPageNodes = new MovedPageNodeStore(this.document);
@@ -10466,6 +10471,7 @@
       this.moreButton = null;
       this.settingsButton = null;
       this.browsePanel = null;
+      this.cachePanel = null;
       this.browseRailStale = false;
       this.railLocateButton = null;
       this.railStartButton = null;
@@ -10527,10 +10533,6 @@
       this.onFavoriteAction = null;
       /** @type {FavoriteActionState | null} */
       this.favoriteActionState = null;
-      /** @type {CacheController | null} */
-      this.cacheController = null;
-      /** @type {CachePopupView | null} */
-      this.cachePopupView = null;
       this.onWatchLaterAdd = null;
       this.onWatchLaterDelete = null;
       this.onVideoCardNavigate = null;
@@ -10643,6 +10645,7 @@
       this.cachePopupView?.close();
       this.closeSharePopover();
       this.browsePanel?.resetSession();
+      this.cachePanel?.close(false);
       this.rememberFavoriteRailPosition();
       LayoutRoot.clearNativeOverlayLift(this.document);
       this.endCommentPaneResize();
@@ -10705,6 +10708,8 @@
       this.sharePanel = this.shareTimestampButton = this.shareTimestampLabel = null;
       this.browsePanel?.destroy();
       this.browsePanel = null;
+      this.cachePanel?.destroy();
+      this.cachePanel = null;
       this.setVideoLoading(false);
       this.stopRailWindow();
       LayoutRoot.clearNativeOverlayLift(this.document);
@@ -10842,6 +10847,8 @@
           openPage: (url) => window.open(url, "_blank", "noopener")
         }
       });
+      this.cachePanel?.destroy();
+      this.cachePanel = this.cacheController ? this.createCachePanel() : null;
       // Note: Chrome and Firefox dispatch the find shortcut to the document, so
       // capture phase keeps the browser find bar out of this decision.
       this.document.addEventListener("keydown", this.browseShortcutHandler, true);
@@ -10858,6 +10865,7 @@
     setLanguage(language) {
       this.language = UiStrings.normalizeLanguage(language);
       this.cachePopupView?.setLanguage(this.language);
+      this.cachePanel?.setLanguage(this.language);
 
       if (!this.root) {
         return;
@@ -12213,6 +12221,7 @@
      */
     openBrowsePanel(scope = null) {
       if (!this.canOpenBrowsePanel()) return false;
+      this.cachePanel?.close(false);
       const source = this.selectedSource(this.currentSources);
       this.browsePanel.open({
         anchor: this.browseAnchor(),
@@ -12248,6 +12257,14 @@
       if (event.defaultPrevented || event.altKey || event.shiftKey ||
           !(event.metaKey || event.ctrlKey) ||
           typeof event.key !== "string" || event.key.toLowerCase() !== "f") {
+        return;
+      }
+
+      if (this.cachePanel?.isOpen) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.cachePanel.focusInitial();
+        this.cachePanel.searchInput?.select?.();
         return;
       }
 
@@ -12886,6 +12903,25 @@
       if (button?.parentElement === this.actionGroup) return button;
       if (this.moreButton?.isConnected && !this.moreButton.hidden) return this.moreButton;
       return button ?? null;
+    }
+
+    /** Builds the Local Cache library overlay owned by the layout root. */
+    createCachePanel() {
+      return new CachePanel(this.document, this.root, {
+        controller: this.cacheController,
+        copyText: (doc, text, container) => LayoutRoot.copyTextToClipboard(doc, text, container),
+        onFocusFallback: () => this.focusBrowseFallback()
+      });
+    }
+
+    /** Opens the local cache library overlay above the layout root. */
+    openCachePanel() {
+      if (!this.root || !this.cacheController) return false;
+      if (!this.cachePanel) this.cachePanel = this.createCachePanel();
+      this.closeExtensionPopups();
+      this.browsePanel?.close(false);
+      this.cachePanel.open({ anchor: this.cacheAnchor(), language: this.language });
+      return true;
     }
 
     /** Toggles the nonmodal cache popup above its active launcher. */
@@ -16345,6 +16381,7 @@
       this.currentAllSources = [];
       this.discovery.sourceItems.clear();
       this.cachePopupView.close();
+      this.layout.cachePanel?.close(false);
       this.clearFavoriteActionState();
       this.navigation.cancel();
       this.videoLoading.cancel();
@@ -17060,6 +17097,7 @@
       const language = this.resolveUiLanguage();
       this.settingsView.update(this.preferences, this.enabled, language);
       this.cachePopupView.setLanguage(language);
+      this.layout.cachePanel?.setLanguage(language);
       this.layout.syncCacheActionButton();
       if (persist) this.settingsView.showSaveResult(saved);
       if (!runtimeChanged && !railPresentationChanged) return;
@@ -17298,10 +17336,13 @@
       }
     }
 
-    /** Opens the full Cache Panel overlay when registered by the panel module. */
+    /** Opens the full Cache Panel overlay, or a registered override when present. */
     openCachePanel() {
-      this.layout.closeExtensionPopups();
-      return Boolean(this.onOpenCachePanel?.());
+      if (this.onOpenCachePanel) {
+        this.layout.closeExtensionPopups();
+        return Boolean(this.onOpenCachePanel());
+      }
+      return this.layout.openCachePanel();
     }
 
     /** Selects a folder immediately, then lets the shared account completion reconcile it. */
