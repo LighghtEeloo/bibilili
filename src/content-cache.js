@@ -870,6 +870,7 @@
     }
 
     async handleFolderSave() {
+      if (this.savingFolder) return;
       const cacheDir = this.folderInput.value.trim();
       if (!cacheDir) {
         this.folderFeedback = { ok: false, messageKey: null, error: { code: CacheErrorCode.INVALID_REQUEST, detail: null } };
@@ -885,7 +886,7 @@
         if (response.data?.cacheDir) this.folderInput.value = response.data.cacheDir;
         this.folderFeedback = { ok: true, messageKey: UiMessage.CACHE_CONFIG_SAVED, error: null };
       } else {
-        this.folderFeedback = { ok: false, messageKey: null, error: response?.error ?? null };
+        this.folderFeedback = response?.error ? { ok: false, messageKey: null, error: response.error } : null;
       }
       this.render(this.language);
     }
