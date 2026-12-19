@@ -120,6 +120,43 @@ test("builds share URLs without tracking parameters", () => {
   );
 });
 
+test("appends whole-second timestamps to share URLs when requested", () => {
+  assert.equal(
+    BilibiliRoute.shareUrlFor(
+      "https://www.bilibili.com/video/BV1fUDQBMEgp/?vd_source=abc",
+      BASE_HREF,
+      83.9
+    ),
+    "https://www.bilibili.com/video/BV1fUDQBMEgp/?t=83"
+  );
+  assert.equal(
+    BilibiliRoute.shareUrlFor(
+      "https://www.bilibili.com/video/BV1xx411c7mD/?p=2&vd_source=abc#reply",
+      BASE_HREF,
+      0
+    ),
+    "https://www.bilibili.com/video/BV1xx411c7mD/?p=2&t=0"
+  );
+  assert.equal(
+    BilibiliRoute.shareUrlFor(
+      "https://www.bilibili.com/bangumi/play/ep12345?from_spmid=666",
+      BASE_HREF,
+      3665.2
+    ),
+    "https://www.bilibili.com/bangumi/play/ep12345?t=3665"
+  );
+  for (const invalid of [null, undefined, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.equal(
+      BilibiliRoute.shareUrlFor(
+        "https://www.bilibili.com/video/BV1fUDQBMEgp/?vd_source=abc",
+        BASE_HREF,
+        invalid
+      ),
+      "https://www.bilibili.com/video/BV1fUDQBMEgp/"
+    );
+  }
+});
+
 test("resolves playable identities", () => {
   assert.equal(
     BilibiliRoute.playableIdentityForUrl(

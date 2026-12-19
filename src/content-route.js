@@ -78,9 +78,14 @@
      *
      * @param {string | URL | null | undefined} value
      * @param {string} [baseHref]
+     * @param {number | null} [timeSeconds] Optional playback offset in seconds for `t`.
      * @returns {string | null}
      */
-    static shareUrlFor(value, baseHref = BilibiliRoute.defaultBaseHref()) {
+    static shareUrlFor(
+      value,
+      baseHref = BilibiliRoute.defaultBaseHref(),
+      timeSeconds = null
+    ) {
       const raw = typeof value === "string" ? value.trim() : value;
 
       if (!raw || (typeof raw === "string" && /^javascript:/iu.test(raw))) {
@@ -105,6 +110,10 @@
           if (page > 1) {
             shareUrl.searchParams.set("p", String(page));
           }
+        }
+
+        if (Number.isFinite(timeSeconds) && timeSeconds >= 0) {
+          shareUrl.searchParams.set("t", String(Math.floor(timeSeconds)));
         }
 
         return shareUrl.href;
