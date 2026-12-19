@@ -2,6 +2,7 @@
 name = "bibilili-cache"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 description = "Local cache service for the Bibilili browser extension"
 
 [dependencies]

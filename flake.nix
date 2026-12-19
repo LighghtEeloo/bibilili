@@ -30,6 +30,7 @@
           meta = {
             description = cargoToml.package.description;
             homepage = "https://github.com/LighghtEeloo/bibilili";
+            license = pkgs.lib.licenses.mit;
             mainProgram = "bibilili-cache";
           };
         };

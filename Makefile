@@ -9,7 +9,7 @@ CHROME_MANIFEST_DIR := $(DIST_DIR)/chrome
 FIREFOX_MANIFEST_DIR := $(DIST_DIR)/firefox
 CHROME_MANIFEST := $(CHROME_MANIFEST_DIR)/manifest.json
 FIREFOX_MANIFEST := $(FIREFOX_MANIFEST_DIR)/manifest.json
-COMMON_PACKAGE_FILES := README.md src assets _locales
+COMMON_PACKAGE_FILES := LICENSE README.md src assets _locales
 BACKGROUND_SCRIPT_FILES := $(shell node -e "const fs=require('fs'); const bg=JSON.parse(fs.readFileSync('manifest.json','utf8')).background ?? {}; const files=[...(bg.service_worker ? [bg.service_worker] : []), ...(bg.scripts ?? [])]; process.stdout.write(files.join(' '));")
 CONTENT_SCRIPT_FILES := $(shell node -e "const fs=require('fs'); const manifest=JSON.parse(fs.readFileSync('manifest.json','utf8')); process.stdout.write(manifest.content_scripts.flatMap((script)=>script.js ?? []).join(' '));")
 PAGE_SCRIPT_FILES := $(shell node -e "const manifest=require('./manifest.json'); process.stdout.write(manifest.web_accessible_resources.flatMap((entry)=>entry.resources).filter((path)=>path.endsWith('.js')).join(' '));")
