@@ -906,6 +906,26 @@
     "message": "缓存",
     "description": "Settings tab and popup title for local video caching."
   },
+  "localCacheLabel": {
+    "message": "本地缓存",
+    "description": "Feature toggle for optional local video caching in Settings."
+  },
+  "localCacheHint": {
+    "message": "通过本地 bibilili-cache 服务缓存视频。开启时会请求访问 http://127.0.0.1/* 的权限。",
+    "description": "Help tooltip for the Local cache feature toggle in Settings."
+  },
+  "cachePermissionTitle": {
+    "message": "允许本地缓存访问",
+    "description": "Heading for the optional localhost permission prompt page."
+  },
+  "cachePermissionDescription": {
+    "message": "Bibilili 需要访问 http://127.0.0.1/* 的权限，以便与本地 bibilili-cache 服务通信。",
+    "description": "Explanation shown on the optional localhost permission prompt page."
+  },
+  "cachePermissionAllowButton": {
+    "message": "允许",
+    "description": "Confirm button on the optional localhost permission prompt page."
+  },
   "cacheStatusLabel": {
     "message": "服务状态",
     "description": "Label for the local cache service readiness indicator."
@@ -1317,6 +1337,10 @@
   "cacheErrorFileActionFailed": {
     "message": "无法打开或定位该文件。",
     "description": "Error text for file_action_failed cache error code."
+  },
+  "cacheErrorPermissionRequired": {
+    "message": "使用本地缓存需要本机（127.0.0.1）访问权限。",
+    "description": "Error text for permission_required cache error code."
   },
   "cacheErrorInternalError": {
     "message": "缓存服务发生内部错误。",

@@ -906,6 +906,26 @@
     "message": "Cache",
     "description": "Settings tab and popup title for local video caching."
   },
+  "localCacheLabel": {
+    "message": "Local cache",
+    "description": "Feature toggle for optional local video caching in Settings."
+  },
+  "localCacheHint": {
+    "message": "Cache watch videos locally through bibilili-cache. Turning this on requests access to http://127.0.0.1/*.",
+    "description": "Help tooltip for the Local cache feature toggle in Settings."
+  },
+  "cachePermissionTitle": {
+    "message": "Allow Local Cache access",
+    "description": "Heading for the optional localhost permission prompt page."
+  },
+  "cachePermissionDescription": {
+    "message": "Bibilili needs access to http://127.0.0.1/* to communicate with your local bibilili-cache service.",
+    "description": "Explanation shown on the optional localhost permission prompt page."
+  },
+  "cachePermissionAllowButton": {
+    "message": "Allow",
+    "description": "Confirm button on the optional localhost permission prompt page."
+  },
   "cacheStatusLabel": {
     "message": "Service status",
     "description": "Label for the local cache service readiness indicator."
@@ -1317,6 +1337,10 @@
   "cacheErrorFileActionFailed": {
     "message": "Could not open or reveal the file.",
     "description": "Error text for file_action_failed cache error code."
+  },
+  "cacheErrorPermissionRequired": {
+    "message": "Localhost permission is required for Local Cache.",
+    "description": "Error text for permission_required cache error code."
   },
   "cacheErrorInternalError": {
     "message": "Cache service encountered an internal error.",

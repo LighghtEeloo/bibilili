@@ -906,6 +906,26 @@
     "message": "快取",
     "description": "Settings tab and popup title for local video caching."
   },
+  "localCacheLabel": {
+    "message": "本機快取",
+    "description": "Feature toggle for optional local video caching in Settings."
+  },
+  "localCacheHint": {
+    "message": "透過本機 bibilili-cache 服務快取影片。開啟時會請求存取 http://127.0.0.1/* 的權限。",
+    "description": "Help tooltip for the Local cache feature toggle in Settings."
+  },
+  "cachePermissionTitle": {
+    "message": "允許本機快取存取",
+    "description": "Heading for the optional localhost permission prompt page."
+  },
+  "cachePermissionDescription": {
+    "message": "Bibilili 需要存取 http://127.0.0.1/* 的權限，以便與本機 bibilili-cache 服務通訊。",
+    "description": "Explanation shown on the optional localhost permission prompt page."
+  },
+  "cachePermissionAllowButton": {
+    "message": "允許",
+    "description": "Confirm button on the optional localhost permission prompt page."
+  },
   "cacheStatusLabel": {
     "message": "服務狀態",
     "description": "Label for the local cache service readiness indicator."
@@ -1317,6 +1337,10 @@
   "cacheErrorFileActionFailed": {
     "message": "無法開啟或顯示該檔案位置。",
     "description": "Error text for file_action_failed cache error code."
+  },
+  "cacheErrorPermissionRequired": {
+    "message": "使用本機快取需要本機（127.0.0.1）存取權限。",
+    "description": "Error text for permission_required cache error code."
   },
   "cacheErrorInternalError": {
     "message": "快取服務發生內部錯誤。",
