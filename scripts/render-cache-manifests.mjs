@@ -325,7 +325,8 @@ export function renderWingetManifests({ version, tag, checksums, license = null 
   const validVersion = validateVersion(version);
   const validTag = validateTag(tag, validVersion);
   const validChecksums = validateChecksums(checksums);
-  const validLicense = validateLicense(license) ?? WINGET_DEFAULT_LICENSE;
+  const explicitLicense = validateLicense(license);
+  const validLicense = explicitLicense ?? WINGET_DEFAULT_LICENSE;
 
   const windowsUrl = releaseAssetUrl(validTag, validVersion, 'x86_64-pc-windows-msvc');
   const windowsSha256Upper = validChecksums['x86_64-pc-windows-msvc'].toUpperCase();
@@ -377,6 +378,7 @@ export function renderWingetManifests({ version, tag, checksums, license = null 
     'PackageName: Bibilili Cache',
     `PackageUrl: ${REPO_URL}`,
     `License: ${formatYamlScalar(validLicense)}`,
+    ...(explicitLicense ? [`LicenseUrl: ${REPO_URL}/blob/${validTag}/LICENSE`] : []),
     `ShortDescription: ${formatYamlScalar(PACKAGE_DESCRIPTION)}`,
     'Description: Local loopback companion service that caches Bilibili watch videos, subtitles, and covers locally via yt-dlp and ffmpeg for the Bibilili browser extension.',
     'Moniker: bibilili-cache',

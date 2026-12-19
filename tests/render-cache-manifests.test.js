@@ -123,6 +123,7 @@ test('renderWingetManifests outputs schema 1.9.0 files with uppercase sha256 and
 
   assert.match(result.localeManifest, /^PackageLocale: en-US$/m);
   assert.match(result.localeManifest, /^License: Proprietary$/m);
+  assert.doesNotMatch(result.localeManifest, /^LicenseUrl:/m);
   assert.match(result.localeManifest, /^ManifestType: defaultLocale$/m);
   assert.match(result.localeManifest, /^ManifestVersion: 1\.9\.0$/m);
 
@@ -133,6 +134,10 @@ test('renderWingetManifests outputs schema 1.9.0 files with uppercase sha256 and
     license: 'Apache-2.0',
   });
   assert.match(licensed.localeManifest, /^License: Apache-2\.0$/m);
+  assert.match(
+    licensed.localeManifest,
+    /^LicenseUrl: https:\/\/github\.com\/LighghtEeloo\/bibilili\/blob\/cache-v0\.2\.1\/LICENSE$/m,
+  );
 });
 
 test('renderAurFiles keeps PKGBUILD, .SRCINFO, and systemd unit 100% consistent', async () => {
@@ -231,12 +236,14 @@ test('CLI writes all platform manifests into the output directory', () => {
     const files = stdout.trim().split('\n');
     assert.equal(files.length, 7);
     assert.match(readFileSync(join(outDir, 'homebrew/Formula/bibilili-cache.rb'), 'utf8'), /license "MIT"/);
+    const wingetLocale = readFileSync(
+      join(outDir, 'winget/manifests/l/LighghtEeloo/BibililiCache/0.2.1/LighghtEeloo.BibililiCache.locale.en-US.yaml'),
+      'utf8',
+    );
+    assert.match(wingetLocale, /^License: MIT$/m);
     assert.match(
-      readFileSync(
-        join(outDir, 'winget/manifests/l/LighghtEeloo/BibililiCache/0.2.1/LighghtEeloo.BibililiCache.locale.en-US.yaml'),
-        'utf8',
-      ),
-      /License: MIT/,
+      wingetLocale,
+      /^LicenseUrl: https:\/\/github\.com\/LighghtEeloo\/bibilili\/blob\/cache-v0\.2\.1\/LICENSE$/m,
     );
     assert.match(readFileSync(join(outDir, 'aur/PKGBUILD'), 'utf8'), /license=\('MIT'\)/);
     assert.match(readFileSync(join(outDir, 'aur/.SRCINFO'), 'utf8'), /\tlicense = MIT/);
@@ -244,4 +251,23 @@ test('CLI writes all platform manifests into the output directory', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('repository Cargo.toml declares MIT license and renders cleanly across all targets', async () => {
+  const { parseCargoPackageMetadata, renderAllManifests } = await import('../scripts/render-cache-manifests.mjs');
+  const cargoToml = readFileSync(resolve(__dirname, '../bibilili-cache/Cargo.toml'), 'utf8');
+  const { version, license } = parseCargoPackageMetadata(cargoToml);
+  assert.equal(license, 'MIT');
+
+  const tag = `cache-v${version}`;
+  const files = renderAllManifests({ version, tag, checksums: SAMPLE_CHECKSUMS, license });
+  assert.match(files['homebrew/Formula/bibilili-cache.rb'], /^  license "MIT"$/m);
+  const wingetLocalePath = `winget/manifests/l/LighghtEeloo/BibililiCache/${version}/LighghtEeloo.BibililiCache.locale.en-US.yaml`;
+  assert.match(files[wingetLocalePath], /^License: MIT$/m);
+  assert.match(
+    files[wingetLocalePath],
+    new RegExp(`^LicenseUrl: https://github\\.com/LighghtEeloo/bibilili/blob/${tag.replaceAll('.', '\\.')}/LICENSE$`, 'm'),
+  );
+  assert.match(files['aur/PKGBUILD'], /^license=\('MIT'\)$/m);
+  assert.match(files['aur/.SRCINFO'], /^\tlicense = MIT$/m);
 });
