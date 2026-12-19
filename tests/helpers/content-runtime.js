@@ -73,6 +73,7 @@ function loadContentRuntime() {
   require("../../src/content-cache-client.js");
   require("../../src/content-controls.js");
   require("../../src/content-cache.js");
+  require("../../src/content-cache-panel.js");
   require("../../src/content-favorites.js");
   require("../../src/content-search.js");
   require("../../src/content-performance.js");

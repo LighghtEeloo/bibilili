@@ -59,6 +59,7 @@
         "src/content-cache-client.js",
         "src/content-controls.js",
         "src/content-cache.js",
+        "src/content-cache-panel.js",
         "src/content-favorites.js",
         "src/content-search.js",
         "src/content-performance.js",

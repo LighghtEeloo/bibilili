@@ -571,6 +571,19 @@
 
     openEntry(entryId) { return this.client.openEntry(entryId); }
     revealEntry(entryId) { return this.client.revealEntry(entryId); }
+
+    /** Deletes one cached entry and updates scanned entries immediately. */
+    async deleteEntry(entryId) {
+      const response = await this.client.deleteEntry(entryId);
+      if (!this.disposed && response?.ok) {
+        this.entries = this.entries.filter((entry) => entry.id !== entryId);
+        this.entriesLoaded = true;
+        this.pendingEntryRefresh = false;
+        this.notify();
+      }
+      return response;
+    }
+
     revealFolder() { return this.client.revealFolder(); }
     clearTemp() { return this.client.clearTemp(); }
     openPanel() { this.options.onOpenPanel?.(); }
@@ -1289,8 +1302,12 @@
    * @property {() => void} [onClose] Syncs launcher state after closing.
    */
 
+  const CacheUiHelpers = Object.freeze({
+    el, textNode, actionBtn, syncLabels, createNoticeBox, syncErrorDetails, renderReadinessStatus, formatEta
+  });
+
   window.__bibililiCache = Object.freeze({
     CACHE_POPUP_ID, CACHE_BATCH_CONFIRM_THRESHOLD, DEFAULT_CACHE_PORT,
-    CacheController, CacheSettingsView, CachePopupView, formatEta
+    CacheController, CacheSettingsView, CachePopupView, CacheUiHelpers, formatEta
   });
 })();
