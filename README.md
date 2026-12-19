@@ -50,8 +50,10 @@ cargo run --manifest-path bibilili-cache/Cargo.toml
 ```
 
 On first start, `bibilili-cache` prints its pairing token and port (`47123` by
-default). Paste the token in **Settings → Cache** (visible in Fully fledged and
-Advanced Settings) to pair. Idle watch pages make no local-cache requests.
+default). Local Cache is off by default: enable **Local cache** in
+**Settings → Features** (visible in Fully fledged and Advanced Settings) to
+grant optional loopback (`http://127.0.0.1/*`) permission, then paste the token
+in **Settings → Cache** to pair. Idle watch pages make no local-cache requests.
 
 ## Privacy
 

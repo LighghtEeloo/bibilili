@@ -192,13 +192,13 @@ Settings manages extension preferences on the watch page. Its button follows
 the activation control onto the native page when the layout is disabled and
 sits at the end of the dock when enabled. The same button opens a nonmodal popup
 with Features, Rail, Action bar, Cache, Operation history, and Performance tabs.
-Operation history and Performance require their respective features to be
-enabled.
+Cache, Operation history, and Performance require their respective features to
+be enabled.
 
 The Settings view selector starts the Features tab. Concise is the default and
 shows UI language, description and tags, and in-page video switching.
-Fully fledged adds thumbnail enrichment, favorite click behavior, and operation
-history, and the Cache tab. Advanced adds performance recording, exposing every
+Fully fledged adds thumbnail enrichment, favorite click behavior, local cache,
+and operation history. Advanced adds performance recording, exposing every
 feature setting.
 View modes control the rows in Features and preserve tab availability, the
 selected tab, feature values, rail and source choices, and action placements.
@@ -210,9 +210,10 @@ tabs and rows. Tab selection is stored independently of feature preferences.
 
 The UI language selector follows Settings view. Language names appear in their
 own language. The tab also controls the description and tags, missing-thumbnail
-enrichment, in-page video switching, single-click favorite saves, operation
-history, and performance recording. These features default to enabled except
-operation history and performance recording, which default to off.
+enrichment, in-page video switching, single-click favorite saves, local cache,
+operation history, and performance recording. These features default to enabled
+except local cache, operation history, and performance recording, which default
+to off.
 
 Disabling the description restores its native node and removes its extension
 presentation.
@@ -260,8 +261,8 @@ direct saves in either click mapping. The current-video favorite action retains
 its independent behavior and Action bar preferences.
 
 Settings with non-obvious behavior, including video switching, direct saves,
-automatic continuation, and rail opening, explain it through question-mark help
-buttons beside their labels. The explanation appears on hover or keyboard
+local cache, automatic continuation, and rail opening, explain it through
+question-mark help buttons beside their labels. The explanation appears on hover or keyboard
 focus; activating the help button also reveals it for touch input.
 
 Action bar controls whether each list tool or watch action appears on the bar
@@ -348,6 +349,7 @@ reopens.
 ## Local Cache
 
 Local Cache saves a watch video as ordinary files in a user-owned folder.
+Local Cache defaults to off and is enabled through a single switch in Settings.
 Caching is an explicit action. The transformed layout, playback, comments,
 and video lists operate without it.
 
@@ -358,7 +360,14 @@ invocation, filesystem writes, and the cache folder. Completed entries are
 discovered by scanning the cache folder.
 
 The Cache Service exposes a loopback HTTP endpoint on 127.0.0.1 and requires a
-per-installation token on every request. The extension reaches the service
+per-installation token on every request. The extension declares
+`http://127.0.0.1/*` as an optional host permission and requests it when the
+user turns Local cache on in Settings. Granting the permission enables the
+feature and persists the preference; denying it returns the switch to off. When
+a browser rejects `permissions.request` from a content-script message gesture,
+the background relay opens a small localized extension permission page whose
+confirmation button requests the permission directly. Turning Local cache off
+persists immediately without prompting. The extension reaches the service
 through a minimal background relay: a Chrome service worker or a Firefox event
 page. Content scripts do not address the service directly.
 
@@ -438,11 +447,13 @@ detail in an expandable area. The extension reads queue snapshots through the
 background relay while a cache surface is open or a job is active. Idle pages
 without a cache surface make no cache requests.
 
-The cache action follows watch later in the watch action order. It is
-extension-owned, appears for every playable watch route, and has no native
-trigger. It opens the nonmodal cache popup through the shared popup lifecycle.
-Its placement follows the Action bar preference, and More may hold it. Closing
-the popup leaves jobs running.
+When Local Cache is enabled, the cache action follows watch later in the watch
+action order. It is extension-owned, appears for every playable watch route,
+and has no native trigger. It opens the nonmodal cache popup through the shared
+popup lifecycle. Its placement follows the Action bar preference, and More may
+hold it. Closing the popup leaves jobs running. When Local Cache is disabled,
+the cache action is absent, the cache popup and cache panel stay closed, and no
+cache requests are sent.
 
 The cache action shows current-video status. A job for the visible video shows
 progress on the action. Otherwise a completed entry for the visible route shows
@@ -479,10 +490,13 @@ matches titles and watch identities. Row actions are Open, Reveal, Copy path,
 Re-cache, and Delete. Delete requires confirmation. Opening or revealing a file
 never navigates the watch page or changes the selected list source.
 
-The Cache tab appears in Fully fledged and Advanced Settings between Action bar
-and Operation history. Concise hides it. The tab contains service connection
-status, a connection test, the service version, and the pairing field. Pairing
-accepts the token displayed by the service during setup and stores it in
+The Cache tab appears between Action bar and Operation history while Local
+Cache is enabled. Disabling Local Cache hides the tab, returns to Features if
+selected, removes the cache watch action, closes the cache popup and panel, and
+stops queue polling. Revoking `http://127.0.0.1/*` externally turns Local Cache
+off cleanly on the next check. The tab contains service connection status, a
+connection test, the service version, and the pairing field. Pairing accepts
+the token displayed by the service during setup and stores it in
 extension-local storage without synchronization. Re-pairing replaces the stored
 token.
 
@@ -1097,14 +1111,15 @@ count next to the icon when that count is known. It remains available when the
 archive is already present in the account-backed watch-later source, so
 activation can move that archive to the top of the watch-later list.
 
-The cache action is extension-owned. It appears for every playable watch route,
-opens the cache popup, and has no native trigger. Its presentation and status
-rules belong to Local Cache.
+The cache action is extension-owned. When Local Cache is enabled, it appears
+for every playable watch route, opens the cache popup, and has no native
+trigger. Its presentation and status rules belong to Local Cache.
 
 Watch action buttons are keyed by action kind. Reconciliation updates them in
 place, replaces cloned visuals from current native markup, and removes buttons
-for absent native triggers or unavailable account mutations. The cache action
-remains present for every playable watch route.
+for absent native triggers, unavailable account mutations, or disabled Local
+Cache. The cache action remains present for every playable watch route while
+Local Cache is enabled.
 
 Video switches cover each watch action button with the comment pane's thin
 loading bar and dim its icon and count. Button dimensions stay fixed. Covered

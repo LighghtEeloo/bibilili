@@ -19,7 +19,7 @@ When the user asks for it, Bibilili changes the user's Bilibili account data thr
 
 Bibilili reads Bilibili's CSRF cookie to authorize these account changes and reads Bilibili's language markers to choose the interface language. It sets Bilibili's `theme_style` cookie to match the browser's light or dark color scheme.
 
-When the user opens Local Cache controls or runs a cache action, Bibilili's background relay sends authenticated requests to the user's local `bibilili-cache` service over loopback (`http://127.0.0.1`). These requests carry watch identities, video titles, uploader names, cache preferences, and entry or job identifiers. Idle watch pages send no cache requests, and Bibilili never reads or sends Bilibili session cookies to the cache service.
+Local Cache is off by default and requests optional host access to `http://127.0.0.1/*` only when the user turns Local cache on in Settings. When enabled and the user opens Local Cache controls or runs a cache action, Bibilili's background relay sends authenticated requests to the user's local `bibilili-cache` service over loopback (`http://127.0.0.1`). These requests carry watch identities, video titles, uploader names, cache preferences, and entry or job identifiers. When Local Cache is off, Bibilili requests no loopback permission and sends no local-cache requests. Idle watch pages send no cache requests, and Bibilili never reads or sends Bilibili session cookies to the cache service.
 
 ## Data stored in the browser
 
@@ -40,7 +40,7 @@ Session storage is scoped to one browser tab and keeps:
 - operation history, when enabled in Settings: video titles, watch URLs, operation kinds, completion times, and for account changes the Bilibili account ID, video ID, and favorite folder ID;
 - a performance trace, when enabled in Settings: timings, diagnostic event types, and the current video route. The trace contains no page text.
 
-Operation history and performance recording are off by default.
+Local Cache, operation history, and performance recording are off by default.
 
 ## How data is used
 
@@ -50,7 +50,7 @@ Bibilili uses Bilibili page content, Bilibili API responses, and stored data onl
 
 Bibilili does not send user data to the developer, analytics services, advertising services, or any third-party remote server.
 
-Bibilili communicates only with Bilibili APIs for the requests described above and, when the user interacts with Local Cache, with the user's loopback `http://127.0.0.1` cache service.
+Bibilili communicates only with Bilibili APIs for the requests described above and, when the user enables and interacts with Local Cache, with the user's loopback `http://127.0.0.1` cache service.
 
 ## Data retention
 
