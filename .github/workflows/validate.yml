@@ -24,3 +24,21 @@ jobs:
 
       - name: Validate and verify both store packages
         run: make test-package
+
+  validate-cache-service:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Ensure clippy component
+        run: rustup component add clippy
+
+      - name: Clippy and test bibilili-cache
+        working-directory: bibilili-cache
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
