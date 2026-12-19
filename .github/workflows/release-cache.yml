@@ -10,6 +10,17 @@ on:
         description: Release tag (for example, cache-v0.1.0)
         required: true
         type: string
+      target:
+        description: Release target
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - release-only
+          - homebrew
+          - winget
+          - aur
 
 permissions:
   contents: read
@@ -24,24 +35,62 @@ jobs:
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
       version: ${{ steps.meta.outputs.version }}
+      target: ${{ steps.meta.outputs.target }}
+      license: ${{ steps.meta.outputs.license }}
     steps:
-      - name: Validate release tag
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+
+      - name: Validate release tag and Cargo.toml version
         id: meta
         env:
           INPUT_TAG: ${{ inputs.tag }}
+          INPUT_TARGET: ${{ inputs.target }}
           REF_NAME: ${{ github.ref_name }}
         run: |
-          TAG="${INPUT_TAG:-$REF_NAME}"
-          if [[ ! "$TAG" =~ ^cache-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "Invalid cache release tag: $TAG" >&2
-            exit 1
-          fi
-          VERSION="${TAG#cache-v}"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          node --input-type=module <<'NODE'
+          import { appendFileSync, readFileSync } from 'node:fs';
+          import { parseCargoPackageMetadata, validateTag } from './scripts/render-cache-manifests.mjs';
+
+          const allowedTargets = new Set(['all', 'release-only', 'homebrew', 'winget', 'aur']);
+          const tag = process.env.INPUT_TAG || process.env.REF_NAME || '';
+          const target = process.env.INPUT_TARGET || 'all';
+
+          if (!allowedTargets.has(target)) {
+            throw new Error(`Invalid release target: ${target}`);
+          }
+          if (!tag.startsWith('cache-v')) {
+            throw new Error(`Invalid cache release tag: ${tag}`);
+          }
+
+          const version = tag.slice('cache-v'.length);
+          validateTag(tag, version);
+
+          const cargo = parseCargoPackageMetadata(readFileSync('bibilili-cache/Cargo.toml', 'utf8'));
+          if (cargo.version !== version) {
+            throw new Error(
+              `bibilili-cache/Cargo.toml version (${cargo.version}) does not match release tag ${tag} (${version}).`,
+            );
+          }
+
+          const outputLines = [
+            `tag=${tag}`,
+            `version=${version}`,
+            `target=${target}`,
+            `license=${cargo.license ?? ''}`,
+            '',
+          ];
+          appendFileSync(process.env.GITHUB_OUTPUT, outputLines.join('\n'), 'utf8');
+          NODE
 
   build:
     needs: prepare
+    if: needs.prepare.outputs.target == 'all' || needs.prepare.outputs.target == 'release-only'
     strategy:
       fail-fast: false
       matrix:
@@ -56,10 +105,10 @@ jobs:
             os: windows-latest
             bin: bibilili-cache.exe
           - target: x86_64-unknown-linux-musl
-            os: ubuntu-latest
+            os: ubuntu-24.04
             bin: bibilili-cache
           - target: aarch64-unknown-linux-musl
-            os: ubuntu-latest
+            os: ubuntu-24.04-arm
             bin: bibilili-cache
     runs-on: ${{ matrix.os }}
     steps:
@@ -67,17 +116,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Linux cross-linking tools
+      - name: Install native musl-tools
         if: matrix.target == 'x86_64-unknown-linux-musl' || matrix.target == 'aarch64-unknown-linux-musl'
-        env:
-          TARGET: ${{ matrix.target }}
         run: |
           sudo apt-get update
-          if [[ "$TARGET" == "x86_64-unknown-linux-musl" ]]; then
-            sudo apt-get install -y musl-tools
-          else
-            sudo apt-get install -y gcc-aarch64-linux-gnu
-          fi
+          sudo apt-get install -y musl-tools
 
       - name: Add Rust target
         shell: bash
@@ -89,7 +132,8 @@ jobs:
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-gnu-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
         run: cargo build --release --locked --manifest-path bibilili-cache/Cargo.toml --target "$TARGET"
 
       - name: Archive Unix binary
@@ -121,37 +165,36 @@ jobs:
 
   release:
     needs: [prepare, build]
+    if: always() && needs.prepare.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    outputs:
-      sha_macos_arm64: ${{ steps.checksums.outputs.sha_macos_arm64 }}
-      sha_macos_x86_64: ${{ steps.checksums.outputs.sha_macos_x86_64 }}
-      sha_linux_x86_64: ${{ steps.checksums.outputs.sha_linux_x86_64 }}
-      sha_linux_arm64: ${{ steps.checksums.outputs.sha_linux_arm64 }}
-      sha_windows_x86_64: ${{ steps.checksums.outputs.sha_windows_x86_64 }}
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+
+      - name: Download built archives
+        if: needs.prepare.outputs.target == 'all' || needs.prepare.outputs.target == 'release-only'
+        uses: actions/download-artifact@v7
         with:
           pattern: bibilili-cache-*
           path: dist
           merge-multiple: true
 
       - name: Generate SHA256SUMS.txt
-        id: checksums
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
+        if: needs.prepare.outputs.target == 'all' || needs.prepare.outputs.target == 'release-only'
         run: |
           cd dist
           sha256sum bibilili-cache-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          echo "sha_macos_arm64=$(sha256sum "bibilili-cache-${VERSION}-aarch64-apple-darwin.tar.gz" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "sha_macos_x86_64=$(sha256sum "bibilili-cache-${VERSION}-x86_64-apple-darwin.tar.gz" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "sha_linux_x86_64=$(sha256sum "bibilili-cache-${VERSION}-x86_64-unknown-linux-musl.tar.gz" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "sha_linux_arm64=$(sha256sum "bibilili-cache-${VERSION}-aarch64-unknown-linux-musl.tar.gz" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "sha_windows_x86_64=$(sha256sum "bibilili-cache-${VERSION}-x86_64-pc-windows-msvc.zip" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
+        if: needs.prepare.outputs.target == 'all' || needs.prepare.outputs.target == 'release-only'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare.outputs.tag }}
@@ -167,9 +210,50 @@ jobs:
               --generate-notes
           fi
 
+      - name: Download SHA256SUMS.txt from existing release
+        if: needs.prepare.outputs.target != 'all' && needs.prepare.outputs.target != 'release-only'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          mkdir -p dist
+          gh release download "$TAG" \
+            --repo LighghtEeloo/bibilili \
+            --pattern SHA256SUMS.txt \
+            --dir dist \
+            --clobber
+
+      - name: Render package manager manifests
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          LICENSE: ${{ needs.prepare.outputs.license }}
+        run: |
+          args=(
+            scripts/render-cache-manifests.mjs
+            --version "$VERSION"
+            --tag "$TAG"
+            --checksums dist/SHA256SUMS.txt
+            --out manifests
+          )
+          if [[ -n "$LICENSE" ]]; then
+            args+=(--license "$LICENSE")
+          fi
+          node "${args[@]}"
+
+      - name: Upload rendered manifests
+        uses: actions/upload-artifact@v6
+        with:
+          name: bibilili-cache-manifests-${{ needs.prepare.outputs.version }}
+          path: manifests
+          include-hidden-files: true
+          if-no-files-found: error
+
   publish-homebrew:
     needs: [prepare, release]
+    if: needs.prepare.outputs.target == 'all' || needs.prepare.outputs.target == 'homebrew'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check HOMEBREW_TAP_TOKEN
         id: gate
@@ -183,6 +267,13 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Download rendered manifests
+        if: steps.gate.outputs.enabled == 'true'
+        uses: actions/download-artifact@v7
+        with:
+          name: bibilili-cache-manifests-${{ needs.prepare.outputs.version }}
+          path: manifests
+
       - name: Checkout homebrew-tap
         if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@v5
@@ -191,76 +282,29 @@ jobs:
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           path: homebrew-tap
 
-      - name: Render and push Formula/bibilili-cache.rb
+      - name: Commit and push Formula/bibilili-cache.rb
         if: steps.gate.outputs.enabled == 'true'
-        working-directory: homebrew-tap
         env:
-          TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
-          SHA_MACOS_ARM64: ${{ needs.release.outputs.sha_macos_arm64 }}
-          SHA_MACOS_X86_64: ${{ needs.release.outputs.sha_macos_x86_64 }}
-          SHA_LINUX_X86_64: ${{ needs.release.outputs.sha_linux_x86_64 }}
-          SHA_LINUX_ARM64: ${{ needs.release.outputs.sha_linux_arm64 }}
         run: |
-          mkdir -p Formula
-          cat > Formula/bibilili-cache.rb <<EOF
-          class BibililiCache < Formula
-            desc "Local cache companion service for the Bibilili browser extension"
-            homepage "https://github.com/LighghtEeloo/bibilili"
-            version "${VERSION}"
-
-            on_macos do
-              on_arm do
-                url "https://github.com/LighghtEeloo/bibilili/releases/download/${TAG}/bibilili-cache-${VERSION}-aarch64-apple-darwin.tar.gz"
-                sha256 "${SHA_MACOS_ARM64}"
-              end
-              on_intel do
-                url "https://github.com/LighghtEeloo/bibilili/releases/download/${TAG}/bibilili-cache-${VERSION}-x86_64-apple-darwin.tar.gz"
-                sha256 "${SHA_MACOS_X86_64}"
-              end
-            end
-
-            on_linux do
-              on_arm do
-                url "https://github.com/LighghtEeloo/bibilili/releases/download/${TAG}/bibilili-cache-${VERSION}-aarch64-unknown-linux-musl.tar.gz"
-                sha256 "${SHA_LINUX_ARM64}"
-              end
-              on_intel do
-                url "https://github.com/LighghtEeloo/bibilili/releases/download/${TAG}/bibilili-cache-${VERSION}-x86_64-unknown-linux-musl.tar.gz"
-                sha256 "${SHA_LINUX_X86_64}"
-              end
-            end
-
-            depends_on "yt-dlp"
-            depends_on "ffmpeg"
-
-            def install
-              bin.install "bibilili-cache"
-            end
-
-            service do
-              run [opt_bin/"bibilili-cache", "serve"]
-              keep_alive true
-              log_path var/"log/bibilili-cache.log"
-              error_log_path var/"log/bibilili-cache.err.log"
-            end
-
-            test do
-              assert_match version.to_s, shell_output("#{bin}/bibilili-cache --help")
-            end
-          end
-          EOF
+          mkdir -p homebrew-tap/Formula
+          cp manifests/homebrew/Formula/bibilili-cache.rb homebrew-tap/Formula/bibilili-cache.rb
+          cd homebrew-tap
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet -- Formula/bibilili-cache.rb || [[ -n "$(git status --porcelain -- Formula/bibilili-cache.rb)" ]]; then
+          if [[ -n "$(git status --porcelain -- Formula/bibilili-cache.rb)" ]]; then
             git add Formula/bibilili-cache.rb
             git commit -m "bibilili-cache ${VERSION}"
             git push
+          else
+            echo "Formula/bibilili-cache.rb is already up to date."
           fi
 
   publish-winget:
     needs: [prepare, release]
+    if: needs.prepare.outputs.target == 'all' || needs.prepare.outputs.target == 'winget'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check WINGET_GITHUB_TOKEN
         id: gate
@@ -274,19 +318,94 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Submit Winget manifest
+      - name: Download rendered manifests
         if: steps.gate.outputs.enabled == 'true'
-        uses: vedantmgoyal9/winget-releaser@v2
+        uses: actions/download-artifact@v7
         with:
-          identifier: LighghtEeloo.BibililiCache
-          version: ${{ needs.prepare.outputs.version }}
-          release-tag: ${{ needs.prepare.outputs.tag }}
-          installers-regex: '\.zip$'
-          token: ${{ secrets.WINGET_GITHUB_TOKEN }}
+          name: bibilili-cache-manifests-${{ needs.prepare.outputs.version }}
+          path: manifests
+
+      - name: Submit Winget manifest pull request
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_GITHUB_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+
+          UPSTREAM_REPO="microsoft/winget-pkgs"
+          OWNER="$(gh api user --jq .login)"
+          FORK_REPO="${OWNER}/winget-pkgs"
+          BRANCH="bibilili-cache-${VERSION}"
+          PACKAGE_DIR="manifests/l/LighghtEeloo/BibililiCache"
+          MANIFEST_REL="${PACKAGE_DIR}/${VERSION}"
+
+          if ! gh repo view "$FORK_REPO" >/dev/null 2>&1; then
+            gh repo fork "$UPSTREAM_REPO" --clone=false --default-branch-only
+            for _ in $(seq 1 12); do
+              if gh repo view "$FORK_REPO" --json defaultBranchRef --jq '.defaultBranchRef.name' 2>/dev/null | grep -q .; then
+                break
+              fi
+              sleep 5
+            done
+          else
+            gh repo sync "$FORK_REPO" --branch master --force
+          fi
+          gh auth setup-git
+
+          git clone --depth=1 --filter=blob:none --no-checkout --branch master \
+            "https://github.com/${FORK_REPO}.git" winget-pkgs
+          cd winget-pkgs
+          git sparse-checkout init --cone
+          git sparse-checkout set "$PACKAGE_DIR"
+          git checkout master
+
+          if [[ -d "$PACKAGE_DIR" ]] && [[ -n "$(find "$PACKAGE_DIR" -mindepth 1 -maxdepth 1 -type d ! -name "$VERSION" -print -quit)" ]]; then
+            PR_TITLE="New version: LighghtEeloo.BibililiCache version ${VERSION}"
+          else
+            PR_TITLE="New package: LighghtEeloo.BibililiCache version ${VERSION}"
+          fi
+
+          git checkout -B "$BRANCH"
+          mkdir -p "$MANIFEST_REL"
+          cp "../manifests/winget/${MANIFEST_REL}/"*.yaml "$MANIFEST_REL/"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [[ -z "$(git status --porcelain -- "$MANIFEST_REL")" ]]; then
+            echo "Winget manifests for ${VERSION} are already up to date."
+            exit 0
+          fi
+
+          git add "$MANIFEST_REL"
+          git commit -m "$PR_TITLE"
+          git push --force origin "$BRANCH"
+
+          EXISTING_PR="$(gh pr list \
+            --repo "$UPSTREAM_REPO" \
+            --head "${OWNER}:${BRANCH}" \
+            --state open \
+            --json url \
+            --jq '.[0].url // empty')"
+
+          if [[ -n "$EXISTING_PR" ]]; then
+            echo "Updated existing Winget PR: ${EXISTING_PR}"
+          else
+            gh pr create \
+              --repo "$UPSTREAM_REPO" \
+              --base master \
+              --head "${OWNER}:${BRANCH}" \
+              --title "$PR_TITLE" \
+              --body "Automated Winget manifest submission for bibilili-cache ${VERSION} (${TAG})."
+          fi
 
   publish-aur:
     needs: [prepare, release]
+    if: needs.prepare.outputs.target == 'all' || needs.prepare.outputs.target == 'aur'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check AUR_SSH_PRIVATE_KEY
         id: gate
@@ -300,73 +419,41 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Render and push bibilili-cache-bin to AUR
+      - name: Download rendered manifests
+        if: steps.gate.outputs.enabled == 'true'
+        uses: actions/download-artifact@v7
+        with:
+          name: bibilili-cache-manifests-${{ needs.prepare.outputs.version }}
+          path: manifests
+
+      - name: Commit and push bibilili-cache-bin to AUR
         if: steps.gate.outputs.enabled == 'true'
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-          TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
-          SHA_LINUX_X86_64: ${{ needs.release.outputs.sha_linux_x86_64 }}
-          SHA_LINUX_ARM64: ${{ needs.release.outputs.sha_linux_arm64 }}
         run: |
+          set -euo pipefail
+
           mkdir -p "$HOME/.ssh"
           chmod 700 "$HOME/.ssh"
           printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$HOME/.ssh/aur"
           chmod 600 "$HOME/.ssh/aur"
           ssh-keyscan -t ed25519,rsa aur.archlinux.org >> "$HOME/.ssh/known_hosts"
-          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes"
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
 
           git clone ssh://aur@aur.archlinux.org/bibilili-cache-bin.git aur-repo
           cd aur-repo
 
           PKGVER="${VERSION//-/_}"
-          URL_X86_64="https://github.com/LighghtEeloo/bibilili/releases/download/${TAG}/bibilili-cache-${VERSION}-x86_64-unknown-linux-musl.tar.gz"
-          URL_AARCH64="https://github.com/LighghtEeloo/bibilili/releases/download/${TAG}/bibilili-cache-${VERSION}-aarch64-unknown-linux-musl.tar.gz"
-
-          cat > PKGBUILD <<EOF
-          pkgname=bibilili-cache-bin
-          pkgver=${PKGVER}
-          pkgrel=1
-          pkgdesc="Local cache companion service for the Bibilili browser extension"
-          arch=('x86_64' 'aarch64')
-          url="https://github.com/LighghtEeloo/bibilili"
-          depends=('yt-dlp' 'ffmpeg')
-          provides=('bibilili-cache')
-          conflicts=('bibilili-cache')
-          source_x86_64=("bibilili-cache-${VERSION}-x86_64.tar.gz::${URL_X86_64}")
-          source_aarch64=("bibilili-cache-${VERSION}-aarch64.tar.gz::${URL_AARCH64}")
-          sha256sums_x86_64=('${SHA_LINUX_X86_64}')
-          sha256sums_aarch64=('${SHA_LINUX_ARM64}')
-
-          package() {
-            install -Dm755 "\${srcdir}/bibilili-cache" "\${pkgdir}/usr/bin/bibilili-cache"
-          }
-          EOF
-
-          cat > .SRCINFO <<EOF
-          pkgbase = bibilili-cache-bin
-          	pkgdesc = Local cache companion service for the Bibilili browser extension
-          	pkgver = ${PKGVER}
-          	pkgrel = 1
-          	url = https://github.com/LighghtEeloo/bibilili
-          	arch = x86_64
-          	arch = aarch64
-          	depends = yt-dlp
-          	depends = ffmpeg
-          	provides = bibilili-cache
-          	conflicts = bibilili-cache
-          	source_x86_64 = bibilili-cache-${VERSION}-x86_64.tar.gz::${URL_X86_64}
-          	sha256sums_x86_64 = ${SHA_LINUX_X86_64}
-          	source_aarch64 = bibilili-cache-${VERSION}-aarch64.tar.gz::${URL_AARCH64}
-          	sha256sums_aarch64 = ${SHA_LINUX_ARM64}
-
-          pkgname = bibilili-cache-bin
-          EOF
+          cp ../manifests/aur/PKGBUILD ../manifests/aur/.SRCINFO ../manifests/aur/bibilili-cache.service .
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [[ -n "$(git status --porcelain -- PKGBUILD .SRCINFO)" ]]; then
-            git add PKGBUILD .SRCINFO
+
+          if [[ -n "$(git status --porcelain -- PKGBUILD .SRCINFO bibilili-cache.service)" ]]; then
+            git add PKGBUILD .SRCINFO bibilili-cache.service
             git commit -m "bibilili-cache-bin ${PKGVER}-1"
-            git push
+            git push origin HEAD:master
+          else
+            echo "AUR package files for ${PKGVER} are already up to date."
           fi
