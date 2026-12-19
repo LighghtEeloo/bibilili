@@ -41,7 +41,8 @@
     COOKIE_SOURCE_ERROR: "cookie_source_error", LOGIN_REQUIRED: "login_required",
     DOWNLOADER_FAILED: "downloader_failed", MERGE_FAILED: "merge_failed",
     ENTRY_NOT_FOUND: "entry_not_found", JOB_NOT_FOUND: "job_not_found",
-    FILE_ACTION_FAILED: "file_action_failed", INTERNAL_ERROR: "internal_error"
+    FILE_ACTION_FAILED: "file_action_failed", PERMISSION_REQUIRED: "permission_required",
+    INTERNAL_ERROR: "internal_error"
   });
 
   const ACTIVE_JOB_STATES = Object.freeze([
@@ -143,6 +144,12 @@
       return this.request(method, `${prefix}/${id}${suffix}`);
     }
 
+    /** @returns {Promise<CacheResponse>} */
+    hasPermission() { return this.send("hasPermission"); }
+    /** @param {string} [language] @returns {Promise<CacheResponse>} */
+    requestPermission(language) {
+      return this.send("requestPermission", language ? { language } : undefined);
+    }
     /** @returns {Promise<CacheResponse>} */
     getPairingState() { return this.send("getPairingState"); }
     /** @param {{ token?: string, port?: number }} pairing @returns {Promise<CacheResponse>} */

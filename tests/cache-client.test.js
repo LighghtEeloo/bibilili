@@ -53,6 +53,7 @@ test("closed cache enums match the bibilili-cache HTTP contract", () => {
     "entry_not_found",
     "job_not_found",
     "file_action_failed",
+    "permission_required",
     "internal_error"
   ]);
 });
@@ -123,6 +124,9 @@ test("CacheClient routes all pairing ops and all 12 service endpoints through th
     return { ok: true, data: {} };
   });
 
+  await client.hasPermission();
+  await client.requestPermission("zh-Hans");
+  await client.requestPermission();
   await client.getPairingState();
   await client.setPairing({ token: "tok", port: 47123 });
   await client.clearPairing();
@@ -140,6 +144,9 @@ test("CacheClient routes all pairing ops and all 12 service endpoints through th
   await client.clearTemp();
 
   assert.deepEqual(sent, [
+    { type: CACHE_MESSAGE_TYPE, op: "hasPermission" },
+    { type: CACHE_MESSAGE_TYPE, op: "requestPermission", payload: { language: "zh-Hans" } },
+    { type: CACHE_MESSAGE_TYPE, op: "requestPermission" },
     { type: CACHE_MESSAGE_TYPE, op: "getPairingState" },
     { type: CACHE_MESSAGE_TYPE, op: "setPairing", payload: { token: "tok", port: 47123 } },
     { type: CACHE_MESSAGE_TYPE, op: "clearPairing" },

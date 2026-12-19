@@ -13,6 +13,7 @@ COMMON_PACKAGE_FILES := README.md src assets _locales
 BACKGROUND_SCRIPT_FILES := $(shell node -e "const fs=require('fs'); const bg=JSON.parse(fs.readFileSync('manifest.json','utf8')).background ?? {}; const files=[...(bg.service_worker ? [bg.service_worker] : []), ...(bg.scripts ?? [])]; process.stdout.write(files.join(' '));")
 CONTENT_SCRIPT_FILES := $(shell node -e "const fs=require('fs'); const manifest=JSON.parse(fs.readFileSync('manifest.json','utf8')); process.stdout.write(manifest.content_scripts.flatMap((script)=>script.js ?? []).join(' '));")
 PAGE_SCRIPT_FILES := $(shell node -e "const manifest=require('./manifest.json'); process.stdout.write(manifest.web_accessible_resources.flatMap((entry)=>entry.resources).filter((path)=>path.endsWith('.js')).join(' '));")
+EXTENSION_PAGE_SCRIPT_FILES := src/cache-permission.js
 
 .PHONY: help bump-major bump-minor bump-patch validate validate-js validate-tests validate-json validate-assets manual-checklist package package-chrome package-firefox inspect-package test-package clean
 
@@ -60,7 +61,7 @@ bump-major bump-minor bump-patch:
 validate: validate-js validate-tests validate-json validate-assets
 
 validate-js:
-	@for file in $(BACKGROUND_SCRIPT_FILES) $(CONTENT_SCRIPT_FILES) $(PAGE_SCRIPT_FILES); do \
+	@for file in $(BACKGROUND_SCRIPT_FILES) $(CONTENT_SCRIPT_FILES) $(PAGE_SCRIPT_FILES) $(EXTENSION_PAGE_SCRIPT_FILES); do \
 		printf '%s\n' "node --check $$file"; \
 		node --check "$$file" || exit 1; \
 	done

@@ -7,12 +7,16 @@ require("../src/background.js");
 
 const {
   CACHE_MESSAGE_TYPE,
+  PERMISSION_RESULT_TYPE,
+  LOCAL_CACHE_ORIGIN,
+  PERMISSION_PAGE_PATH,
   STORAGE_TOKEN_KEY,
   STORAGE_PORT_KEY,
   DEFAULT_CACHE_PORT,
   CacheBackgroundRelay,
   attachRuntimeListener,
   isAllowedRoute,
+  isUserGestureError,
   parsePort
 } = globalThis.__bibililiBackground;
 
@@ -362,12 +366,307 @@ test("runtime listener supports Chrome callback style, Firefox Promise style, an
   assert.deepEqual(firefoxReply, { ok: true, data: { paired: false, port: DEFAULT_CACHE_PORT } });
 });
 
-test("manifest declares cache relay permissions, background worker, and cache client prelude order", () => {
+test("hasPermission and request check optional loopback host permission before fetching", async () => {
+  const storage = new FakeExtensionStorage({ [STORAGE_TOKEN_KEY]: "tok" });
+  let granted = false;
+  let fetchCalls = 0;
+  const permissions = {
+    contains: async ({ origins }) => {
+      assert.deepEqual(origins, [LOCAL_CACHE_ORIGIN]);
+      return granted;
+    }
+  };
+  const relay = new CacheBackgroundRelay(
+    storage,
+    async () => {
+      fetchCalls += 1;
+      return jsonResponse({ readiness: "ready" });
+    },
+    { permissions }
+  );
+
+  assert.deepEqual(await relay.handleMessage({ type: CACHE_MESSAGE_TYPE, op: "hasPermission" }), {
+    ok: true,
+    data: { granted: false }
+  });
+  assert.deepEqual(
+    await relay.handleMessage({
+      type: CACHE_MESSAGE_TYPE,
+      op: "request",
+      payload: { method: "GET", path: "/api/v1/status" }
+    }),
+    { ok: false, error: { code: "permission_required", detail: null } }
+  );
+  assert.equal(fetchCalls, 0, "must not attempt fetch without loopback host permission");
+
+  granted = true;
+  assert.deepEqual(await relay.handleMessage({ type: CACHE_MESSAGE_TYPE, op: "hasPermission" }), {
+    ok: true,
+    data: { granted: true }
+  });
+  assert.deepEqual(
+    await relay.handleMessage({
+      type: CACHE_MESSAGE_TYPE,
+      op: "request",
+      payload: { method: "GET", path: "/api/v1/status" }
+    }),
+    { ok: true, data: { readiness: "ready" } }
+  );
+  assert.equal(fetchCalls, 1);
+});
+
+test("requestPermission invokes permissions.request synchronously in runtime.onMessage for Chrome user gesture", async () => {
+  const storage = new FakeExtensionStorage();
+  const calls = [];
+  let nextResult = true;
+  const permissions = {
+    request: (query) => {
+      calls.push(query);
+      return Promise.resolve(nextResult);
+    }
+  };
+  const relay = new CacheBackgroundRelay(storage, async () => jsonResponse({}), { permissions });
+
+  let listener = null;
+  attachRuntimeListener(
+    { id: "ext-1", onMessage: { addListener: (fn) => { listener = fn; } } },
+    relay,
+    false
+  );
+
+  const grantedReply = await new Promise((resolve) => {
+    const keepOpen = listener(
+      { type: CACHE_MESSAGE_TYPE, op: "requestPermission", payload: { language: "en" } },
+      { id: "ext-1" },
+      resolve
+    );
+    // Crucial: permissions.request must have fired synchronously before listener returned.
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0], { origins: [LOCAL_CACHE_ORIGIN] });
+    assert.equal(keepOpen, true);
+  });
+  assert.deepEqual(grantedReply, { ok: true, data: { granted: true } });
+
+  nextResult = false;
+  const deniedReply = await new Promise((resolve) => {
+    listener(
+      { type: CACHE_MESSAGE_TYPE, op: "requestPermission" },
+      { id: "ext-1" },
+      resolve
+    );
+    assert.equal(calls.length, 2);
+  });
+  assert.deepEqual(deniedReply, { ok: true, data: { granted: false } });
+});
+
+test("requestPermission falls back to localized popup on gesture errors, cleans up on close, and supports tab fallback", async () => {
+  assert.equal(isUserGestureError(new Error("permissions.request may only be called from a user input handler")), true);
+  assert.equal(isUserGestureError(new Error("This function must be called during a user gesture.")), true);
+  assert.equal(isUserGestureError(new Error("unexpected failure")), false);
+
+  const storage = new FakeExtensionStorage();
+  const msgListeners = new Set();
+  const winRemovedListeners = new Set();
+  const tabRemovedListeners = new Set();
+  const createdWindows = [];
+  const createdTabs = [];
+  let alreadyGranted = false;
+
+  const runtime = {
+    id: "ext-1",
+    getURL: (p) => `moz-extension://ext-1/${p}`,
+    onMessage: {
+      addListener: (fn) => msgListeners.add(fn),
+      removeListener: (fn) => msgListeners.delete(fn)
+    }
+  };
+  const windows = {
+    getLastFocused: async () => ({ left: 100, top: 50, width: 1000, height: 800 }),
+    create: async (opts) => {
+      createdWindows.push(opts);
+      return { id: 77, tabs: [{ id: 88 }] };
+    },
+    onRemoved: {
+      addListener: (fn) => winRemovedListeners.add(fn),
+      removeListener: (fn) => winRemovedListeners.delete(fn)
+    }
+  };
+  const tabs = {
+    create: async (opts) => {
+      createdTabs.push(opts);
+      return { id: 99 };
+    },
+    onRemoved: {
+      addListener: (fn) => tabRemovedListeners.add(fn),
+      removeListener: (fn) => tabRemovedListeners.delete(fn)
+    }
+  };
+  const permissions = {
+    contains: async () => alreadyGranted,
+    request: async () => {
+      throw new Error("permissions.request may only be called from a user input handler");
+    }
+  };
+
+  const relay = new CacheBackgroundRelay(storage, async () => jsonResponse({}), {
+    permissions, runtime, windows, tabs
+  });
+
+  // 1. If already granted in Firefox, short-circuit without opening a popup window.
+  alreadyGranted = true;
+  assert.deepEqual(
+    await relay.handleMessage({ type: CACHE_MESSAGE_TYPE, op: "requestPermission", payload: { language: "zh-Hans" } }),
+    { ok: true, data: { granted: true } }
+  );
+  assert.equal(createdWindows.length, 0);
+
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+  // 2. Not granted: opens centered localized popup, coalesces duplicate requests, resolves on result message.
+  alreadyGranted = false;
+  const firstPending = relay.handleMessage({
+    type: CACHE_MESSAGE_TYPE,
+    op: "requestPermission",
+    payload: { language: "zh-Hans" }
+  });
+  const secondPending = relay.handleMessage({
+    type: CACHE_MESSAGE_TYPE,
+    op: "requestPermission",
+    payload: { language: "zh-Hans" }
+  });
+  await flush();
+  assert.equal(createdWindows.length, 1);
+  assert.deepEqual(createdWindows[0], {
+    url: `moz-extension://ext-1/${PERMISSION_PAGE_PATH}?lang=zh-Hans`,
+    type: "popup",
+    width: 420,
+    height: 220,
+    left: 390,
+    top: 340
+  });
+  assert.equal(msgListeners.size, 1);
+  assert.equal(winRemovedListeners.size, 1);
+  assert.equal(tabRemovedListeners.size, 1);
+
+  let ack = null;
+  for (const fn of [...msgListeners]) {
+    fn({ type: PERMISSION_RESULT_TYPE, granted: true }, { id: "ext-1", tab: { id: 88, windowId: 77 } }, (r) => { ack = r; });
+  }
+  assert.deepEqual(await firstPending, { ok: true, data: { granted: true } });
+  assert.deepEqual(await secondPending, { ok: true, data: { granted: true } });
+  assert.deepEqual(ack, { ok: true });
+  assert.equal(msgListeners.size, 0, "onMessage listener cleaned up");
+  assert.equal(winRemovedListeners.size, 0, "windows.onRemoved listener cleaned up");
+  assert.equal(tabRemovedListeners.size, 0, "tabs.onRemoved listener cleaned up");
+
+  // 3. Closing popup window without clicking resolves granted: false and cleans up all listeners.
+  const closePending = relay.handleMessage({
+    type: CACHE_MESSAGE_TYPE,
+    op: "requestPermission",
+    payload: { language: "invalid-lang" }
+  });
+  await flush();
+  assert.equal(createdWindows[1].url, `moz-extension://ext-1/${PERMISSION_PAGE_PATH}?lang=en`);
+  for (const fn of [...winRemovedListeners]) fn(77);
+  assert.deepEqual(await closePending, { ok: true, data: { granted: false } });
+  assert.equal(msgListeners.size, 0);
+  assert.equal(winRemovedListeners.size, 0);
+  assert.equal(tabRemovedListeners.size, 0);
+
+  // 4. Falls back to tabs.create when windows.create is unavailable, and cleans up on tab close.
+  const tabOnlyRelay = new CacheBackgroundRelay(storage, async () => jsonResponse({}), {
+    permissions, runtime, tabs
+  });
+  const tabPending = tabOnlyRelay.handleMessage({
+    type: CACHE_MESSAGE_TYPE,
+    op: "requestPermission",
+    payload: { language: "zh-Hant" }
+  });
+  await flush();
+  assert.equal(createdTabs.length, 1);
+  assert.equal(createdTabs[0].url, `moz-extension://ext-1/${PERMISSION_PAGE_PATH}?lang=zh-Hant`);
+  for (const fn of [...tabRemovedListeners]) fn(99);
+  assert.deepEqual(await tabPending, { ok: true, data: { granted: false } });
+  assert.equal(msgListeners.size, 0);
+  assert.equal(tabRemovedListeners.size, 0);
+});
+
+test("cache-permission.js localizes from ?lang= and calls permissions.request synchronously on Allow click", async (t) => {
+  const vm = require("node:vm");
+  const scriptSource = fs.readFileSync(path.resolve(__dirname, "../src/cache-permission.js"), "utf8");
+  const makeNode = () => {
+    const handlers = new Map();
+    return {
+      textContent: "",
+      disabled: false,
+      addEventListener: (type, fn) => handlers.set(type, fn),
+      trigger: (type, ev = {}) => handlers.get(type)?.(ev)
+    };
+  };
+  const nodes = { title: makeNode(), description: makeNode(), allow: makeNode(), cancel: makeNode() };
+  const docHandlers = new Map();
+  const requested = [];
+  const sent = [];
+  let closed = 0;
+
+  const sandbox = {
+    URLSearchParams,
+    document: {
+      title: "",
+      documentElement: { lang: "en" },
+      getElementById: (id) => nodes[id] ?? null,
+      addEventListener: (type, fn) => docHandlers.set(type, fn)
+    },
+    window: {
+      location: { search: "?lang=zh-Hans" },
+      close: () => { closed += 1; }
+    },
+    navigator: { language: "en-US" },
+    fetch: async (url) => ({
+      ok: true,
+      json: async () => JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", url.replace(/^ext:\/\//, "")), "utf8"))
+    }),
+    browser: {
+      runtime: {
+        getURL: (p) => `ext://${p}`,
+        sendMessage: async (msg) => { sent.push({ type: msg.type, granted: msg.granted }); return { ok: true }; }
+      },
+      permissions: {
+        request: (query) => { requested.push({ origins: [...query.origins] }); return Promise.resolve(true); }
+      }
+    }
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(scriptSource, sandbox);
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(sandbox.document.documentElement.lang, "zh-Hans");
+  assert.equal(nodes.title.textContent, "允许本地缓存访问");
+  assert.equal(nodes.allow.textContent, "允许");
+  assert.equal(nodes.cancel.textContent, "取消");
+
+  // Allow click calls permissions.request synchronously before returning, then reports granted and closes.
+  nodes.allow.trigger("click");
+  assert.deepEqual(requested, [{ origins: [LOCAL_CACHE_ORIGIN] }]);
+  assert.equal(nodes.allow.disabled, true);
+  assert.equal(nodes.cancel.disabled, true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(sent, [{ type: PERMISSION_RESULT_TYPE, granted: true }]);
+  assert.equal(closed, 1);
+});
+
+test("manifest declares optional localhost host permission, Firefox 128+, background worker, and prelude order", () => {
   const manifest = JSON.parse(
     fs.readFileSync(path.resolve(__dirname, "../manifest.json"), "utf8")
   );
-  assert.ok(manifest.permissions.includes("storage"));
-  assert.ok(manifest.host_permissions.includes("http://127.0.0.1/*"));
+  assert.deepEqual(manifest.permissions, ["storage"]);
+  assert.deepEqual(manifest.host_permissions, [
+    "https://www.bilibili.com/*",
+    "https://api.bilibili.com/*"
+  ]);
+  assert.equal(manifest.host_permissions.includes(LOCAL_CACHE_ORIGIN), false);
+  assert.deepEqual(manifest.optional_host_permissions, [LOCAL_CACHE_ORIGIN]);
+  assert.equal(manifest.browser_specific_settings.gecko.strict_min_version, "128.0");
   assert.deepEqual(manifest.background, { service_worker: "src/background.js" });
 
   const scripts = manifest.content_scripts[0].js;

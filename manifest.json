@@ -14,7 +14,7 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "@bibilili",
-      "strict_min_version": "109.0",
+      "strict_min_version": "128.0",
       "data_collection_permissions": {
         "required": ["none"]
       }
@@ -25,7 +25,9 @@
   ],
   "host_permissions": [
     "https://www.bilibili.com/*",
-    "https://api.bilibili.com/*",
+    "https://api.bilibili.com/*"
+  ],
+  "optional_host_permissions": [
     "http://127.0.0.1/*"
   ],
   "background": {
