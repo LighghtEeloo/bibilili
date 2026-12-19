@@ -360,16 +360,17 @@ invocation, filesystem writes, and the cache folder. Completed entries are
 discovered by scanning the cache folder.
 
 The Cache Service exposes a loopback HTTP endpoint on 127.0.0.1 and requires a
-per-installation token on every request. The extension declares
-`http://127.0.0.1/*` as an optional host permission and requests it when the
-user turns Local cache on in Settings. Granting the permission enables the
-feature and persists the preference; denying it returns the switch to off. When
-a browser rejects `permissions.request` from a content-script message gesture,
-the background relay opens a small localized extension permission page whose
-confirmation button requests the permission directly. Turning Local cache off
-persists immediately without prompting. The extension reaches the service
+per-installation token on every request. The extension reaches the service
 through a minimal background relay: a Chrome service worker or a Firefox event
 page. Content scripts do not address the service directly.
+
+The extension declares `http://127.0.0.1/*` as an optional host permission and
+requests it when the user turns Local cache on in Settings. Granting the
+permission enables the feature and persists the preference; denying it returns
+the switch to off. When a browser rejects `permissions.request` from a
+content-script message gesture, the background relay opens a small localized
+extension permission page whose confirmation button requests the permission
+directly. Turning Local cache off persists immediately without prompting.
 
 The service keeps its job queue in its own data directory. The queue persists
 across browser closes, extension reloads, and service restarts. On restart,
