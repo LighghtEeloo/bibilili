@@ -1,7 +1,7 @@
 # Contributing
 
-Bibilili is a no-build Manifest V3 browser extension. The repository uses
-`make` for local checks, packaging, and browser store release commands.
+Bibilili includes a no-build Manifest V3 extension and an optional Rust cache service.
+Use Make for extension checks and packaging, Cargo for the service, and Nix for the flake.
 
 ## Node
 
@@ -24,6 +24,8 @@ vendor a Node binary or install runtime dependencies.
 
 ## Local Checks
 
+### Browser extension
+
 Run the lightweight checks before packaging or committing content-script,
 stylesheet, manifest, or asset changes:
 
@@ -36,14 +38,38 @@ the locale catalogs, and verifies that the required logo assets are present.
 The Makefile also exposes `validate-js`, `validate-tests`, `validate-json`, and
 `validate-assets` when a narrower check is useful.
 
-Print the manual browser checklist before release testing:
+### Browser behavior
+
+Behavior changes require live checks against Bilibili’s DOM.
+Load the checkout as an unpacked extension in `chrome://extensions` or select its `manifest.json`
+as a temporary add-on in Firefox at `about:debugging`. After each change, reload the extension,
+refresh the watch page, and follow `make manual-checklist` in each affected browser.
+
+### Local Cache service
+
+Run the same lint and test commands as CI from the repository root in a subshell.
 
 ```sh
-make manual-checklist
+(
+  cd bibilili-cache &&
+  cargo clippy --locked --all-targets -- -D warnings &&
+  cargo test --locked
+)
 ```
 
-Manual browser testing is required for behavior changes because the extension
-depends on live Bilibili page DOM.
+For changes to the extension–service contract, also run `make validate` and test the affected
+browser action against the local service. Check how the UI handles an unavailable service.
+
+### Nix packaging
+
+For flake changes, follow the Linux and macOS checks in the [validation workflow](.github/workflows/validate.yml).
+
+```sh
+nix flake check --no-write-lock-file
+nix build --no-write-lock-file .#bibilili-cache
+./result/bin/bibilili-cache --help
+nix run --no-write-lock-file . -- --help
+```
 
 ## Versioning
 
