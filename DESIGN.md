@@ -267,12 +267,13 @@ focus; activating the help button also reveals it for touch input.
 
 Action bar controls whether each list tool or watch action appears on the bar
 or in More. List tools precede watch actions, as they do on the bar. List tools
-are Locate, Start, Refresh, and Search. All actions default to the bar. Show
-More button follows the watch actions, as More follows them on the bar. It
-defaults to enabled and displays the launcher when More contains available
-actions. Disabling it hides the launcher and closes its popup while
-retaining action placements. The Power and Settings entry points have fixed
-placement.
+are Locate, Start, Refresh, and Search. All actions default to the bar. The
+cache action appears in Action bar while Local Cache is enabled; disabling
+Local Cache hides the row and retains its placement. Show More button follows
+the watch actions, as More follows them on the bar. It defaults to enabled and
+displays the launcher when More contains available actions. Disabling it hides
+the launcher and closes its popup while retaining action placements. The Power
+and Settings entry points have fixed placement.
 
 Preferences use a validated record of settings view mode, UI language, history
 capacity, rail opening, configured source order, and feature, source, and action
@@ -493,9 +494,10 @@ never navigates the watch page or changes the selected list source.
 
 The Cache tab appears between Action bar and Operation history while Local
 Cache is enabled. Disabling Local Cache hides the tab, returns to Features if
-selected, removes the cache watch action, closes the cache popup and panel, and
-stops queue polling. Revoking `http://127.0.0.1/*` externally turns Local Cache
-off cleanly on the next check. The tab contains service connection status, a
+selected, hides the cache row in Action bar, removes the cache watch action,
+closes the cache popup and panel, and stops queue polling. Startup with Local
+Cache enabled and later checks turn Local Cache off cleanly if
+`http://127.0.0.1/*` was revoked externally. The tab contains service connection status, a
 connection test, the service version, and the pairing field. Pairing accepts
 the token displayed by the service during setup and stores it in
 extension-local storage without synchronization. Re-pairing replaces the stored
