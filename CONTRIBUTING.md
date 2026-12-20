@@ -153,7 +153,9 @@ publishes a GitHub Release, and renders all package-manager manifests with
   `package.version` in `bibilili-cache/Cargo.toml`.
 - **Triggers**: push a tag matching `cache-v*` (for example, `cache-v0.1.0`),
   or run **Actions → Release bibilili-cache → Run workflow** with `tag` and
-  `target` (`all`, `release-only`, `homebrew`, `winget`, or `aur`). Running a
+  `target` (`all`, `release-only`, `homebrew`, `winget`, or `aur`). Tag pushes
+  and `all` publish the GitHub Release and Homebrew tap update; `winget` and
+  `aur` remain opt-in `workflow_dispatch` targets until configured. Running a
   single downstream target reuses `SHA256SUMS.txt` from the existing GitHub
   Release without rebuilding or replacing release binaries.
 - **Manifest preview**: every run uploads the rendered Homebrew, Winget, and
