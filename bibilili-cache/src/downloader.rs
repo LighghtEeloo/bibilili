@@ -12,7 +12,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 
 const PROGRESS_PREFIX: &str = "BIBILILI_PROGRESS|";
-const MERGING_PREFIX: &str = "BIBILILI_MERGING|";
+const POSTPROCESS_PREFIX: &str = "BIBILILI_POSTPROCESS|";
+const BILIBILI_HTTP_CHUNK_SIZE: &str = "10M";
 
 const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "vtt", "ass", "ssa", "lrc"];
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp"];
@@ -169,6 +170,10 @@ impl YtDlpBackend {
         let mut args = vec![
             "--no-playlist".to_string(),
             "--continue".to_string(),
+            // Note: Bilibili CDNs reject full-file media requests without an HTTP
+            // Range header (HTTP 403/567) on yt-dlp builds prior to PR #18203.
+            "--http-chunk-size".to_string(),
+            BILIBILI_HTTP_CHUNK_SIZE.to_string(),
             "--newline".to_string(),
             "--no-colors".to_string(),
             "--write-info-json".to_string(),
@@ -177,7 +182,9 @@ impl YtDlpBackend {
                 "download:{PROGRESS_PREFIX}%(progress._percent_str)s|%(progress._speed_str)s|%(progress.eta)s"
             ),
             "--progress-template".to_string(),
-            format!("postprocess:{MERGING_PREFIX}%(progress.status)s"),
+            format!(
+                "postprocess:{POSTPROCESS_PREFIX}%(progress.postprocessor)s|%(progress.status)s"
+            ),
             "-f".to_string(),
             format_selector(req.quality).to_string(),
         ];
@@ -327,7 +334,7 @@ impl DownloaderBackend for YtDlpBackend {
             collected
         });
 
-        let mut saw_merging = false;
+        let mut in_merging = false;
         if let Some(out_pipe) = stdout {
             let reader = BufReader::new(out_pipe);
             for line in reader.lines().map_while(Result::ok) {
@@ -335,9 +342,7 @@ impl DownloaderBackend for YtDlpBackend {
                     break;
                 }
                 if let Some(event) = parse_progress_line(&line) {
-                    if matches!(event, DownloadProgress::Merging) {
-                        saw_merging = true;
-                    }
+                    in_merging = matches!(event, DownloadProgress::Merging);
                     on_progress(event);
                 }
             }
@@ -361,7 +366,7 @@ impl DownloaderBackend for YtDlpBackend {
         }
 
         if !status.success() {
-            return Err(classify_ytdlp_error(&stderr_text, saw_merging));
+            return Err(classify_ytdlp_error(&stderr_text, in_merging));
         }
 
         let info = read_info_json(&req.staging_dir);
@@ -464,8 +469,17 @@ pub fn parse_progress_line(line: &str) -> Option<DownloadProgress> {
         });
     }
 
-    if trimmed.starts_with(MERGING_PREFIX)
-        || trimmed.starts_with("[Merger]")
+    if let Some(rest) = trimmed.strip_prefix(POSTPROCESS_PREFIX) {
+        // Note: yt-dlp runs --convert-subs and --convert-thumbnails as `before_dl`
+        // postprocessors; only media merge, remux, and fixup stages enter Merging.
+        let processor = rest.split('|').next().unwrap_or("").trim();
+        if is_merge_postprocessor(processor) {
+            return Some(DownloadProgress::Merging);
+        }
+        return None;
+    }
+
+    if trimmed.starts_with("[Merger]")
         || trimmed.starts_with("[VideoRemuxer]")
         || trimmed.starts_with("[Fixup")
     {
@@ -475,9 +489,22 @@ pub fn parse_progress_line(line: &str) -> Option<DownloadProgress> {
     None
 }
 
+fn is_merge_postprocessor(name: &str) -> bool {
+    matches!(
+        name,
+        "Merger" | "VideoRemuxer" | "VideoConvertor" | "ExtractAudio" | "Concat"
+    ) || name.starts_with("Fixup")
+}
+
 /// Classifies `yt-dlp` / `ffmpeg` stderr text into a typed `ErrorCode`.
-pub fn classify_ytdlp_error(stderr: &str, saw_merging: bool) -> ApiError {
-    let lower = stderr.to_ascii_lowercase();
+pub fn classify_ytdlp_error(stderr: &str, in_merging: bool) -> ApiError {
+    let effective = non_warning_stderr(stderr);
+    let text = if effective.is_empty() {
+        stderr
+    } else {
+        effective.as_str()
+    };
+    let lower = text.to_ascii_lowercase();
     let detail = sanitize_error_detail(stderr);
 
     if lower.contains("cookie")
@@ -495,23 +522,33 @@ pub fn classify_ytdlp_error(stderr: &str, saw_merging: bool) -> ApiError {
         || lower.contains("sign in")
         || lower.contains("401")
         || lower.contains("vip")
-        || stderr.contains("大会员")
-        || stderr.contains("登录")
+        || text.contains("大会员")
+        || text.contains("登录")
     {
         return ApiError::new(422, ErrorCode::LoginRequired, detail);
     }
 
-    if saw_merging
-        || lower.contains("ffmpeg")
+    let has_download_error = lower.contains("[download]");
+    let has_merge_error = lower.contains("ffmpeg")
         || lower.contains("ffprobe")
         || lower.contains("postprocessing")
         || lower.contains("merger")
-        || lower.contains("remux")
-    {
+        || lower.contains("remux");
+
+    if !has_download_error && (in_merging || has_merge_error) {
         return ApiError::new(500, ErrorCode::MergeFailed, detail);
     }
 
     ApiError::new(500, ErrorCode::DownloaderFailed, detail)
+}
+
+fn non_warning_stderr(stderr: &str) -> String {
+    stderr
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.to_ascii_lowercase().starts_with("warning:"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Derives canonical actual quality label and optional quality explanation when
@@ -778,6 +815,13 @@ mod tests {
         let argv = backend.build_argv(&req).unwrap();
         assert!(argv.contains(&"--no-playlist".to_string()));
         assert!(argv.contains(&"--continue".to_string()));
+        assert!(argv.windows(2).any(|w| w == ["--http-chunk-size", "10M"]));
+        assert!(argv.windows(2).any(|w| {
+            w == [
+                "--progress-template",
+                "postprocess:BIBILILI_POSTPROCESS|%(progress.postprocessor)s|%(progress.status)s",
+            ]
+        }));
         assert!(argv.windows(2).any(|w| w == ["-f", "bv*[height<=1080]+ba/b[height<=1080]"]));
         assert!(argv.windows(2).any(|w| w == ["--merge-output-format", "mp4/mkv"]));
         assert!(argv.windows(2).any(|w| w == ["--cookies-from-browser", "chrome:Default"]));
@@ -843,8 +887,28 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_progress_line("BIBILILI_MERGING|started"),
+            parse_progress_line("BIBILILI_POSTPROCESS|Merger|started"),
             Some(DownloadProgress::Merging)
+        );
+        assert_eq!(
+            parse_progress_line("BIBILILI_POSTPROCESS|VideoRemuxer|started"),
+            Some(DownloadProgress::Merging)
+        );
+        assert_eq!(
+            parse_progress_line("BIBILILI_POSTPROCESS|FixupM4a|started"),
+            Some(DownloadProgress::Merging)
+        );
+        assert_eq!(
+            parse_progress_line("BIBILILI_POSTPROCESS|ThumbnailsConvertor|started"),
+            None
+        );
+        assert_eq!(
+            parse_progress_line("BIBILILI_POSTPROCESS|SubtitlesConvertor|finished"),
+            None
+        );
+        assert_eq!(
+            parse_progress_line("BIBILILI_POSTPROCESS|MoveFilesAfterDownload|finished"),
+            None
         );
         assert_eq!(
             parse_progress_line("[Merger] Merging formats into \"media.mp4\""),
@@ -872,6 +936,30 @@ mod tests {
                 .payload
                 .code,
             ErrorCode::MergeFailed
+        );
+        assert_eq!(
+            classify_ytdlp_error("ERROR: Invalid data found when processing input", true)
+                .payload
+                .code,
+            ErrorCode::MergeFailed
+        );
+        assert_eq!(
+            classify_ytdlp_error(
+                "ERROR: [download] Got error: HTTP Error 567: Unknown Status. Giving up after 10 retries",
+                false
+            )
+            .payload
+            .code,
+            ErrorCode::DownloaderFailed
+        );
+        assert_eq!(
+            classify_ytdlp_error(
+                "WARNING: ffmpeg check\nERROR: [download] Got error: HTTP Error 567: Unknown Status. Giving up after 10 retries",
+                true
+            )
+            .payload
+            .code,
+            ErrorCode::DownloaderFailed
         );
         assert_eq!(
             classify_ytdlp_error("ERROR: Unable to download webpage: HTTP Error 502", false)
