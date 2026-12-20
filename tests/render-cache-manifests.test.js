@@ -79,8 +79,7 @@ test('renderHomebrewFormula renders formula with optional license, service, cave
   });
   assert.doesNotMatch(withoutLicense, /^\s*license\s+/m);
   assert.match(withoutLicense, /version "0\.2\.1"/);
-  assert.match(withoutLicense, /depends_on "yt-dlp"/);
-  assert.match(withoutLicense, /depends_on "ffmpeg"/);
+  assert.match(withoutLicense, /depends_on "ffmpeg"\n  depends_on "yt-dlp"\n\n  on_macos do/);
   assert.match(withoutLicense, /on_macos do[\s\S]*on_arm do[\s\S]*aarch64-apple-darwin\.tar\.gz/);
   assert.match(withoutLicense, /on_linux do[\s\S]*on_arm do[\s\S]*aarch64-unknown-linux-musl\.tar\.gz/);
   assert.match(withoutLicense, /sha256 "a{64}"/);

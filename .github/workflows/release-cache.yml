@@ -96,10 +96,10 @@ jobs:
       matrix:
         include:
           - target: aarch64-apple-darwin
-            os: macos-14
+            os: macos-latest
             bin: bibilili-cache
           - target: x86_64-apple-darwin
-            os: macos-14
+            os: macos-latest
             bin: bibilili-cache
           - target: x86_64-pc-windows-msvc
             os: windows-latest
@@ -302,7 +302,7 @@ jobs:
 
   publish-winget:
     needs: [prepare, release]
-    if: needs.prepare.outputs.target == 'all' || needs.prepare.outputs.target == 'winget'
+    if: needs.prepare.outputs.target == 'winget'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -402,7 +402,7 @@ jobs:
 
   publish-aur:
     needs: [prepare, release]
-    if: needs.prepare.outputs.target == 'all' || needs.prepare.outputs.target == 'aur'
+    if: needs.prepare.outputs.target == 'aur'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

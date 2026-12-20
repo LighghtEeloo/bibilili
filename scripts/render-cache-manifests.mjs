@@ -263,6 +263,9 @@ export function renderHomebrewFormula({ version, tag, checksums, license = null 
 
   lines.push(
     '',
+    '  depends_on "ffmpeg"',
+    '  depends_on "yt-dlp"',
+    '',
     '  on_macos do',
     '    on_arm do',
     `      url "${escapeRubyString(releaseAssetUrl(validTag, validVersion, 'aarch64-apple-darwin'))}"`,
@@ -284,9 +287,6 @@ export function renderHomebrewFormula({ version, tag, checksums, license = null 
     `      sha256 "${validChecksums['x86_64-unknown-linux-musl']}"`,
     '    end',
     '  end',
-    '',
-    '  depends_on "yt-dlp"',
-    '  depends_on "ffmpeg"',
     '',
     '  def install',
     '    bin.install "bibilili-cache"',
