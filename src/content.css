@@ -199,35 +199,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  #bibilili-loading-cover,
-  #bibilili-layout-root,
-  #bibilili-layout-root .bibilili-comment-pane,
-  .bibilili-rail-action-group,
-  .bibilili-rail-action-group > .bibilili-action-button,
-  .bibilili-action-native-visual,
-  .bibilili-action-count,
-  .bibilili-loading-overlay,
-  .bibilili-browse-panel,
-  .bibilili-browse-scrim {
-    transition: none;
-  }
-
-  #bibilili-loading-cover .bibilili-loading-content,
-  .bibilili-loading-view .bibilili-loading-indicator::after {
-    animation: none;
-  }
-
-  .bibilili-loading-view .bibilili-loading-indicator::after {
-    transform: translateX(16px);
-  }
-
-  .bibilili-source-tail[data-state="loading"] .bibilili-source-tail-cover,
-  .bibilili-source-tail[data-state="loading"] .bibilili-source-tail-line {
-    animation: none;
-  }
-}
-
 :root.bibilili-mounted,
 :root.bibilili-mounted body {
   height: 100%;
@@ -572,8 +543,10 @@
 }
 
 .bibilili-video-header-author:hover,
-.bibilili-video-header-author:focus-visible {
-  color: var(--bibilili-accent);
+.bibilili-video-header-author:focus-visible,
+.bibilili-video-tag-link:hover,
+.bibilili-video-tag-link:focus-visible {
+  color: var(--bibilili-selected-text);
 }
 
 .bibilili-video-header-author[hidden] {
@@ -642,7 +615,7 @@
 .bibilili-video-header-fit:hover,
 .bibilili-video-header-fit:focus-visible {
   border-color: var(--bibilili-selected-border);
-  color: var(--bibilili-accent);
+  color: var(--bibilili-selected-text);
 }
 
 .bibilili-comment-pane > .bibilili-video-description {
@@ -686,11 +659,6 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
   text-decoration: none;
-}
-
-.bibilili-video-tag-link:hover,
-.bibilili-video-tag-link:focus-visible {
-  color: var(--bibilili-accent);
 }
 
 .bibilili-comment-retry {
@@ -861,10 +829,6 @@
 
 .bibilili-favorites-source-button:focus-visible { position: relative; }
 
-@media (prefers-reduced-motion: reduce) {
-  .bibilili-favorites-picker-button > .bibilili-local-icon { transition: none; }
-}
-
 .bibilili-favorites-popup { width: min(300px, calc(100vw - 16px)); }
 
 .bibilili-favorites-header {
@@ -987,10 +951,6 @@
   color: var(--bibilili-muted);
   font-size: 12px;
   line-height: 1.4;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bibilili-favorites-refresh[data-loading="true"] > .bibilili-local-icon { animation: none; }
 }
 
 .bibilili-source-group[data-source-kind="favorites"] { min-width: 280px; }
@@ -2900,28 +2860,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .bibilili-browse-panel .bibilili-video-card,
-  .bibilili-browse-panel .bibilili-card-thumb img,
-  .bibilili-browse-close,
-  .bibilili-browse-scope-option,
-  .bibilili-browse-search-input,
-  .bibilili-browse-chip,
-  .bibilili-browse-chip .bibilili-browse-chip-chevron,
-  .bibilili-browse-facet-remove,
-  .bibilili-browse-filter-clear,
-  .bibilili-browse-empty-clear,
-  .bibilili-browse-empty-site,
-  .bibilili-browse-empty-home {
-    transition: none;
-  }
-
-  .bibilili-browse-scan-indicator,
-  .bibilili-browse-menu {
-    animation: none;
-  }
-}
-
 .bibilili-popup {
   position: fixed;
   z-index: 2147483647;
@@ -3926,7 +3864,7 @@ label.bibilili-settings-row,
 .bibilili-cache-folder-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 
 .bibilili-cache-port-input { width: 110px; font-variant-numeric: tabular-nums; }
-.bibilili-cache-action { border-color: var(--bibilili-button-border); color: var(--bibilili-text); background: var(--bibilili-control-bg); }
+.bibilili-settings .bibilili-cache-action { border-color: var(--bibilili-button-border); color: var(--bibilili-text); background: var(--bibilili-control-bg); }
 
 .bibilili-cache-popup { width: min(400px, calc(100vw - 16px)); }
 .bibilili-cache-popup:not([hidden]) { display: flex; flex-direction: column; }
@@ -4078,4 +4016,47 @@ label.bibilili-settings-row,
     min-height: 44px;
   }
 
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #bibilili-loading-cover,
+  #bibilili-layout-root,
+  #bibilili-layout-root .bibilili-comment-pane,
+  #bibilili-layout-root .bibilili-browse-panel,
+  #bibilili-layout-root .bibilili-browse-panel[data-open="true"],
+  #bibilili-layout-root .bibilili-browse-scrim,
+  #bibilili-layout-root .bibilili-browse-scrim[data-open="true"],
+  .bibilili-favorites-picker-button > .bibilili-local-icon,
+  .bibilili-rail-action-group,
+  .bibilili-rail-action-group > .bibilili-action-button,
+  .bibilili-action-native-visual,
+  .bibilili-action-count,
+  .bibilili-loading-overlay,
+  .bibilili-browse-panel .bibilili-video-card,
+  .bibilili-browse-panel .bibilili-card-thumb img,
+  .bibilili-browse-close,
+  .bibilili-browse-scope-option,
+  .bibilili-browse-search-input,
+  .bibilili-browse-chip,
+  .bibilili-browse-chip .bibilili-browse-chip-chevron,
+  .bibilili-browse-facet-remove,
+  .bibilili-browse-filter-clear,
+  .bibilili-browse-empty-clear,
+  .bibilili-browse-empty-site,
+  .bibilili-browse-empty-home {
+    transition: none;
+  }
+
+  #bibilili-loading-cover .bibilili-loading-content,
+  .bibilili-loading-view .bibilili-loading-indicator::after,
+  .bibilili-favorites-refresh[data-loading="true"] > .bibilili-local-icon,
+  .bibilili-source-tail[data-state="loading"] .bibilili-source-tail-cover,
+  .bibilili-source-tail[data-state="loading"] .bibilili-source-tail-line,
+  .bibilili-browse-menu {
+    animation: none;
+  }
+
+  .bibilili-loading-view .bibilili-loading-indicator::after {
+    transform: translateX(16px);
+  }
 }
