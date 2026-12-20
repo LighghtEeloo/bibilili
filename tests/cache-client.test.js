@@ -129,7 +129,6 @@ test("CacheClient routes all pairing ops and all 12 service endpoints through th
   await client.requestPermission();
   await client.getPairingState();
   await client.setPairing({ token: "tok", port: 47123 });
-  await client.clearPairing();
   await client.status();
   await client.updateConfig({ concurrency: 2 });
   await client.jobs();
@@ -149,7 +148,6 @@ test("CacheClient routes all pairing ops and all 12 service endpoints through th
     { type: CACHE_MESSAGE_TYPE, op: "requestPermission" },
     { type: CACHE_MESSAGE_TYPE, op: "getPairingState" },
     { type: CACHE_MESSAGE_TYPE, op: "setPairing", payload: { token: "tok", port: 47123 } },
-    { type: CACHE_MESSAGE_TYPE, op: "clearPairing" },
     { type: CACHE_MESSAGE_TYPE, op: "request", payload: { method: "GET", path: "/api/v1/status" } },
     {
       type: CACHE_MESSAGE_TYPE,
@@ -270,7 +268,8 @@ test("CachePoller stays idle until a surface opens or a job is active and stops 
   // Idle watch page makes zero requests and schedules zero timers.
   assert.equal(polls, 0);
   assert.equal(scheduled.size, 0);
-  assert.equal(poller.isRunning, false);
+  assert.equal(poller.timerId, null);
+  assert.equal(poller.inFlight, null);
 
   // Opening a surface triggers an immediate poll and schedules the next tick.
   poller.setSurfaceOpen("popup", true);
@@ -282,7 +281,8 @@ test("CachePoller stays idle until a surface opens or a job is active and stops 
   // Closing the only surface with no active jobs stops immediately.
   poller.setSurfaceOpen("popup", false);
   assert.equal(scheduled.size, 0);
-  assert.equal(poller.isRunning, false);
+  assert.equal(poller.timerId, null);
+  assert.equal(poller.inFlight, null);
 
   // Opening two surfaces and finding an active job keeps polling after both close until completion.
   poller.setSurfaceOpen("popup", true);
@@ -303,7 +303,8 @@ test("CachePoller stays idle until a surface opens or a job is active and stops 
   await fireNext(); // completed -> no active jobs and no open surfaces -> stops immediately
   assert.equal(polls, 4);
   assert.equal(scheduled.size, 0);
-  assert.equal(poller.isRunning, false);
+  assert.equal(poller.timerId, null);
+  assert.equal(poller.inFlight, null);
 });
 
 test("CachePoller deduplicates in-flight polls, stops on background errors, and ignores stale completions after stop", async () => {
@@ -359,7 +360,8 @@ test("CachePoller deduplicates in-flight polls, stops on background errors, and 
   await poller.inFlight;
   assert.equal(snapshots.length, 1);
   assert.equal(scheduled.size, 0);
-  assert.equal(poller.isRunning, false);
+  assert.equal(poller.timerId, null);
+  assert.equal(poller.inFlight, null);
 
   // dispose() permanently prevents future polling.
   poller.dispose();

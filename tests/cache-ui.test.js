@@ -15,7 +15,8 @@ const {
   CacheReadiness, CacheScope, CacheJobState, CacheLoginMode, CacheErrorCode,
   CacheClient, CachePoller
 } = global.__bibililiCacheClient;
-const { CacheController, CachePopupView, formatEta } = global.__bibililiCache;
+const { CacheController, CachePopupView, CacheUiHelpers } = global.__bibililiCache;
+const { formatEta } = CacheUiHelpers;
 const { UiLanguage, UiMessage, UiStrings } = global.__bibililiI18n;
 
 const WATCH_HREF = "https://www.bilibili.com/video/BV1xx411c7mD?p=1";

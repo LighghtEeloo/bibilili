@@ -155,8 +155,6 @@
     /** @param {{ token?: string, port?: number }} pairing @returns {Promise<CacheResponse>} */
     setPairing(pairing) { return this.send("setPairing", pairing); }
     /** @returns {Promise<CacheResponse>} */
-    clearPairing() { return this.send("clearPairing"); }
-    /** @returns {Promise<CacheResponse>} */
     status() { return this.request("GET", "/api/v1/status"); }
     /** @param {Record<string, unknown>} config @returns {Promise<CacheResponse>} */
     updateConfig(config) { return this.request("PATCH", "/api/v1/config", config); }
@@ -214,9 +212,6 @@
 
     /** @returns {boolean} True when polling should continue. */
     shouldPoll() { return !this.disposed && (this.openSurfaces.size > 0 || this.activeJobs); }
-
-    /** @returns {boolean} True while a poll timer or request is active. */
-    get isRunning() { return this.timerId !== null || this.inFlight !== null; }
 
     /**
      * Marks one named cache surface (`popup`, `panel`, `settings`) open or closed.
@@ -312,7 +307,6 @@
 
   window.__bibililiCacheClient = Object.freeze({
     CACHE_MESSAGE_TYPE,
-    DEFAULT_POLL_INTERVAL_MS,
     CacheReadiness,
     CacheScope,
     CacheJobState,

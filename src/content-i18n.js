@@ -240,9 +240,6 @@
     CACHE_LABEL: "cacheLabel",
     LOCAL_CACHE_LABEL: "localCacheLabel",
     LOCAL_CACHE_HINT: "localCacheHint",
-    CACHE_PERMISSION_TITLE: "cachePermissionTitle",
-    CACHE_PERMISSION_DESCRIPTION: "cachePermissionDescription",
-    CACHE_PERMISSION_ALLOW_BUTTON: "cachePermissionAllowButton",
     CACHE_STATUS_LABEL: "cacheStatusLabel",
     CACHE_READY_LABEL: "cacheReadyLabel",
     CACHE_DISCONNECTED_LABEL: "cacheDisconnectedLabel",
@@ -601,6 +598,66 @@
      */
     static numberLocale(language) {
       return I18N_NUMBER_LOCALES[UiStrings.normalizeLanguage(language)];
+    }
+
+    /**
+     * Normalizes text for case-insensitive Unicode substring matching.
+     *
+     * @param {unknown} value
+     * @returns {string}
+     */
+    static normalizeSearch(value) {
+      return String(value ?? "").normalize("NFKC").toLowerCase();
+    }
+
+    /**
+     * Formats seconds as `m:ss` or `h:mm:ss`, returning null when non-positive.
+     *
+     * @param {number | null | undefined} seconds
+     * @param {{ round?: boolean }} [options]
+     * @returns {string | null}
+     */
+    static formatDuration(seconds, { round = false } = {}) {
+      if (!Number.isFinite(seconds) || seconds <= 0) return null;
+      const total = round ? Math.round(seconds) : Math.floor(seconds);
+      if (total <= 0) return null;
+      const hours = Math.floor(total / 3600);
+      const minutes = Math.floor((total % 3600) / 60);
+      const remainder = String(total % 60).padStart(2, "0");
+      return hours > 0
+        ? `${hours}:${String(minutes).padStart(2, "0")}:${remainder}`
+        : `${minutes}:${remainder}`;
+    }
+
+    /**
+     * Formats a number compactly for the active UI language.
+     *
+     * @param {number} value
+     * @param {string} language
+     * @returns {string}
+     */
+    static compactNumber(value, language) {
+      try {
+        return new Intl.NumberFormat(UiStrings.numberLocale(language), {
+          maximumFractionDigits: 1,
+          notation: "compact"
+        }).format(value);
+      } catch (_error) {
+        return String(value);
+      }
+    }
+
+    /**
+     * Formats a positive numeric view count in the active UI language.
+     *
+     * @param {unknown} value
+     * @param {string} language
+     * @returns {string | null}
+     */
+    static compactViewCount(value, language) {
+      const count = Number(value);
+      if (!Number.isFinite(count) || count <= 0) return null;
+      return UiStrings.viewCount(UiStrings.compactNumber(count, language), language);
     }
 
     /**

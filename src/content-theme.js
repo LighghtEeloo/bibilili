@@ -51,76 +51,17 @@
     }
 
     /**
-     * Returns the native Bilibili theme mode when the page exposes one.
-     *
-     * @param {Document} document
-     * @returns {string | null}
-     */
-    static nativeTheme(document) {
-      return (
-        BilibiliThemeSync.cookieTheme(document) ??
-        BilibiliThemeSync.stylesheetTheme(document) ??
-        BilibiliThemeSync.markerTheme(document)
-      );
-    }
-
-    /**
      * Reads Bilibili's persisted theme cookie.
      *
      * @param {Document} document
      * @returns {string | null}
      */
     static cookieTheme(document) {
-      const cookie = String(document.cookie ?? "");
-      const escapedName = BILIBILI_THEME_COOKIE_NAME.replace(
-        /[.*+?^${}()|[\]\\]/gu,
-        "\\$&"
-      );
-      const match = cookie.match(
-        new RegExp(`(?:^|;\\s*)${escapedName}=([^;]*)`, "u")
+      const match = String(document.cookie ?? "").match(
+        new RegExp(`(?:^|;\\s*)${BILIBILI_THEME_COOKIE_NAME}=([^;]*)`, "u")
       );
 
       return BilibiliThemeSync.normalizeTheme(match?.[1]);
-    }
-
-    /**
-     * Reads Bilibili's active theme stylesheet URL.
-     *
-     * @param {Document} document
-     * @returns {string | null}
-     */
-    static stylesheetTheme(document) {
-      const href = BilibiliThemeSync.themeStylesheet(document)?.href ?? "";
-
-      if (/\/dark\.css(?:$|[?#])/u.test(href)) {
-        return ThemeMode.DARK;
-      }
-
-      if (/\/light\.css(?:$|[?#])/u.test(href)) {
-        return ThemeMode.LIGHT;
-      }
-
-      return null;
-    }
-
-    /**
-     * Reads native dark-mode markers used by Bilibili common pages.
-     *
-     * @param {Document} document
-     * @returns {string | null}
-     */
-    static markerTheme(document) {
-      const root = document.documentElement;
-
-      if (
-        root?.getAttribute(BILIBILI_DARK_PAGE_ATTR) ===
-          BILIBILI_DARK_PAGE_VALUE ||
-        root?.hasAttribute(BILIBILI_LEGACY_DARK_COMMON_ATTR)
-      ) {
-        return ThemeMode.DARK;
-      }
-
-      return null;
     }
 
     /**

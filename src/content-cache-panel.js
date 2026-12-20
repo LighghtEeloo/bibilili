@@ -1,25 +1,18 @@
 (() => {
   "use strict";
 
-  const { UiControl } = window.__bibililiControls;
+  const { UiControl, ModalSheet } = window.__bibililiControls;
   const { UiMessage, UiStrings } = window.__bibililiI18n;
   const { CacheErrorCode } = window.__bibililiCacheClient;
   const { CacheController, CacheUiHelpers } = window.__bibililiCache;
-  const {
-    el, textNode, actionBtn, syncLabels, createNoticeBox,
-    syncErrorDetails, renderReadinessStatus, formatEta
-  } = CacheUiHelpers;
+  const { el, textNode, actionBtn, syncLabels } = UiControl;
+  const { createNoticeBox, syncErrorDetails, renderReadinessStatus, formatEta } = CacheUiHelpers;
 
   const CACHE_PANEL_ID = "bibilili-cache-panel";
   const CACHE_PANEL_SEARCH_ID = "bibilili-cache-panel-search-input";
   const CACHE_PANEL_LIST_ID = "bibilili-cache-panel-list";
   const BYTE_UNITS = Object.freeze(["B", "KB", "MB", "GB", "TB"]);
   const DATE_FORMATTERS = new Map();
-
-  /** Normalizes text for case-insensitive Unicode substring matching. */
-  function normalizeSearchText(value) {
-    return String(value ?? "").normalize("NFKC").toLowerCase();
-  }
 
   /**
    * Returns true when a cache entry matches a normalized search query against
@@ -33,7 +26,7 @@
     if (!normalizedQuery) return true;
     const fields = [entry?.title || entry?.mediaFilename || ""];
     if (entry?.recognized !== false && entry?.watchId) fields.push(entry.watchId);
-    return fields.some((field) => normalizeSearchText(field).includes(normalizedQuery));
+    return fields.some((field) => UiStrings.normalizeSearch(field).includes(normalizedQuery));
   }
 
   /**
@@ -99,21 +92,21 @@
    * sharing the Browse Panel's scrim, scroll containment, focus trap, and
    * keyboard isolation without joining video-list sources or watch navigation.
    */
-  class CachePanel {
+  class CachePanel extends ModalSheet {
     /**
      * @param {Document} document
      * @param {HTMLElement} root Extension layout root (`#bibilili-layout-root`).
      * @param {CachePanelOptions} options
      */
     constructor(document, root, options) {
-      this.document = document;
-      this.root = root;
+      super(document, root, {
+        id: CACHE_PANEL_ID,
+        scrimClass: "bibilili-browse-scrim bibilili-cache-panel-scrim",
+        panelClass: "bibilili-browse-panel bibilili-cache-panel",
+        onFocusFallback: options.onFocusFallback
+      });
       this.controller = options.controller;
       this.copyText = options.copyText;
-      this.onClose = options.onClose ?? null;
-      this.onFocusFallback = options.onFocusFallback ?? null;
-      this.isOpen = false;
-      this.anchor = null;
       this.language = "en";
       this.query = "";
       this.confirmDeleteId = null;
@@ -123,27 +116,7 @@
       this.labels = new Map();
       this.entryRows = new Map();
 
-      this.scrim = el(document, "div", "bibilili-browse-scrim bibilili-cache-panel-scrim");
-      this.scrim.dataset.open = "false";
-      this.scrim.setAttribute("aria-hidden", "true");
-      this.scrim.addEventListener("pointerdown", (event) => event.stopPropagation());
-      this.scrim.addEventListener("click", (event) => {
-        event.stopPropagation();
-        this.close(false);
-      });
-
-      this.panel = el(document, "section", "bibilili-browse-panel bibilili-cache-panel");
-      this.panel.id = CACHE_PANEL_ID;
-      this.panel.dataset.open = "false";
-      this.panel.tabIndex = -1;
-      this.panel.setAttribute("role", "dialog");
-      this.panel.setAttribute("aria-modal", "true");
-      this.panel.setAttribute("aria-hidden", "true");
-      this.panel.setAttribute("inert", "");
-
       const titleId = `${CACHE_PANEL_ID}-title`;
-      this.panel.setAttribute("aria-labelledby", titleId);
-
       this.statusNotice = createNoticeBox(document);
       this.statusNotice.box.hidden = true;
       this.statusBanner = el(document, "p", "bibilili-cache-panel-status");
@@ -152,7 +125,7 @@
       this.actionErrorNotice = createNoticeBox(document, "bibilili-cache-action-error", "alert");
       this.actionErrorNotice.box.hidden = true;
 
-      this.panel.append(
+      this.mountSheet(
         this.buildHeader(document, titleId),
         this.buildSearchRow(document),
         this.statusNotice.box,
@@ -160,10 +133,6 @@
         this.actionErrorNotice.box,
         this.buildBody(document)
       );
-      this.panel.addEventListener("keydown", (event) => this.handleKeydown(event));
-      this.panel.addEventListener("keyup", (event) => event.stopPropagation());
-      this.panel.addEventListener("keypress", (event) => event.stopPropagation());
-      root.append(this.scrim, this.panel);
 
       this.unsubscribe = this.controller.subscribe(() => {
         if (this.isOpen) this.render();
@@ -246,18 +215,11 @@
      */
     open({ anchor = null, language = null } = {}) {
       if (!this.controller.enabled) return;
-      if (anchor) this.anchor = anchor;
       if (language) this.language = UiStrings.normalizeLanguage(language);
       this.confirmDeleteId = null;
       this.actionError = null;
       this.statusNoteKey = null;
-      if (!this.isOpen) {
-        this.isOpen = true;
-        this.panel.dataset.open = "true";
-        this.scrim.dataset.open = "true";
-        this.panel.removeAttribute("inert");
-        this.panel.setAttribute("aria-hidden", "false");
-      }
+      this.openSheet(anchor);
       this.render();
       this.focusInitial();
       this.controller.setSurfaceOpen("panel", true);
@@ -267,11 +229,6 @@
     setLanguage(language) {
       this.language = UiStrings.normalizeLanguage(language ?? this.language);
       if (this.isOpen) this.render();
-    }
-
-    /** Moves focus into the search input. */
-    focusInitial() {
-      this.searchInput?.focus?.({ preventScroll: true });
     }
 
     /** Clears a non-empty search query and returns focus to the search input. */
@@ -284,19 +241,6 @@
       return true;
     }
 
-    /** @returns {HTMLElement[]} Visible enabled controls inside the modal sheet. */
-    focusableControls() {
-      return [...this.panel.querySelectorAll("button, input, select, summary")]
-        .filter((control) => !control.disabled && !this.isHiddenWithin(control));
-    }
-
-    isHiddenWithin(control) {
-      for (let node = control; node && node !== this.panel; node = node.parentElement) {
-        if (node.hidden) return true;
-      }
-      return false;
-    }
-
     /**
      * Isolates keys from Bilibili watch-page shortcuts, clears search on first
      * Escape, closes on second Escape, and traps Tab inside the sheet.
@@ -306,33 +250,7 @@
     handleKeydown(event) {
       // Note: Bilibili handles player shortcuts on the containing document.
       event.stopPropagation();
-
-      if (event.key === "Escape" && !event.isComposing) {
-        event.preventDefault();
-        if (this.clearSearch()) return;
-        this.close(true);
-        return;
-      }
-
-      if (event.key !== "Tab") return;
-      const controls = this.focusableControls();
-      if (controls.length === 0) {
-        event.preventDefault();
-        this.panel.focus?.({ preventScroll: true });
-        return;
-      }
-
-      const first = controls[0];
-      const last = controls[controls.length - 1];
-      const active = this.document.activeElement;
-      const inside = this.panel.contains(active);
-      if (event.shiftKey && (active === first || !inside)) {
-        event.preventDefault();
-        last.focus?.({ preventScroll: true });
-      } else if (!event.shiftKey && (active === last || !inside)) {
-        event.preventDefault();
-        first.focus?.({ preventScroll: true });
-      }
+      this.handleEscapeOrTab(event);
     }
 
     /**
@@ -343,33 +261,12 @@
      */
     close(restoreFocus = false) {
       if (!this.isOpen) return;
-      this.isOpen = false;
       this.confirmDeleteId = null;
       this.deletingId = null;
       this.actionError = null;
       this.statusNoteKey = null;
-      this.panel.dataset.open = "false";
-      this.scrim.dataset.open = "false";
-      this.panel.setAttribute("aria-hidden", "true");
-      this.panel.setAttribute("inert", "");
       this.controller.setSurfaceOpen("panel", false);
-
-      const anchor = this.anchor;
-      this.anchor = null;
-      this.onClose?.();
-
-      if (restoreFocus) {
-        if (anchor?.isConnected && !anchor.disabled && !anchor.hidden) {
-          anchor.focus?.({ preventScroll: true });
-        } else {
-          this.onFocusFallback?.();
-          if (this.panel.contains(this.document.activeElement)) {
-            this.document.activeElement.blur?.();
-          }
-        }
-      } else if (this.panel.contains(this.document.activeElement)) {
-        this.document.activeElement.blur?.();
-      }
+      this.closeSheet(restoreFocus);
     }
 
     async runAction(action, okMessageKey = null) {
@@ -517,7 +414,7 @@
       }
 
       const sorted = sortEntriesNewestFirst(this.controller.entries);
-      const normalizedQuery = normalizeSearchText(this.query).trim();
+      const normalizedQuery = UiStrings.normalizeSearch(this.query).trim();
       const visible = normalizedQuery
         ? sorted.filter((entry) => matchesEntryQuery(entry, normalizedQuery))
         : sorted;
@@ -631,8 +528,7 @@
       this.close(false);
       this.unsubscribe?.();
       this.unsubscribe = null;
-      this.scrim.remove();
-      this.panel.remove();
+      this.destroySheet();
       this.labels.clear();
       this.entryRows.clear();
     }
@@ -661,19 +557,14 @@
    * @typedef {object} CachePanelOptions
    * @property {CacheController} controller Shared Local Cache controller.
    * @property {(document: Document, text: string, container?: HTMLElement) => Promise<void>} copyText Clipboard helper.
-   * @property {() => void} [onClose] Callback after the overlay closes.
    * @property {() => void} [onFocusFallback] Fallback focus target when the anchor is gone.
    */
 
   window.__bibililiCachePanel = Object.freeze({
     CACHE_PANEL_ID,
-    CACHE_PANEL_SEARCH_ID,
-    CACHE_PANEL_LIST_ID,
     CachePanel,
-    normalizeSearchText,
     matchesEntryQuery,
     sortEntriesNewestFirst,
-    formatBytes,
-    formatCompletedAt
+    formatBytes
   });
 })();

@@ -117,31 +117,6 @@ test("BilibiliThemeSync resolves the browser color scheme", () => {
   }
 });
 
-test("BilibiliThemeSync reads Bilibili native theme state", () => {
-  const darkCookie = fakeDocument({
-    cookie: `${BILIBILI_THEME_COOKIE_NAME}=dark`
-  });
-  const lightStylesheet = fakeDocument({
-    stylesheetHref:
-      "https://s1.hdslb.com/bfs/seed/jinkela/short/bili-theme/light.css"
-  });
-  const darkMarker = fakeDocument();
-  darkMarker.documentElement.setAttribute(BILIBILI_DARK_PAGE_ATTR, "common");
-
-  assert.equal(
-    BilibiliThemeSync.nativeTheme(darkCookie.document),
-    ThemeMode.DARK
-  );
-  assert.equal(
-    BilibiliThemeSync.nativeTheme(lightStylesheet.document),
-    ThemeMode.LIGHT
-  );
-  assert.equal(
-    BilibiliThemeSync.nativeTheme(darkMarker.document),
-    ThemeMode.DARK
-  );
-});
-
 test("BilibiliThemeSync writes Bilibili theme controls", () => {
   const originalMatchMedia = global.matchMedia;
   const state = fakeDocument({

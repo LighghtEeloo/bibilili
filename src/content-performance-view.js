@@ -270,7 +270,7 @@
       this.setText(this.copyStatus, this.copyMessage ? message(this.copyMessage) : "");
       if (!changed) return;
       this.renderedSnapshot = this.snapshot;
-      for (const [element, key] of this.labels) this.setText(element, message(key));
+      UiControl.syncLabels(this.labels, language);
       if (!this.snapshot) return;
       this.setText(this.status, message(this.snapshot.recording ? UiMessage.PERFORMANCE_RECORDING : UiMessage.PERFORMANCE_PAUSED));
       this.setText(this.timestamp, UiStrings.message(UiMessage.PERFORMANCE_TIMESTAMP, language,
@@ -285,14 +285,11 @@
     }
 
     /** Updates only changed text so diagnostics cannot produce a mutation feedback loop. */
-    setText(element, value) { if (element.textContent !== value) element.textContent = value; }
+    setText(element, value) { UiControl.setText(element, value); }
 
     /** Creates an element with an optional catalog label. */
     node(tag, message = null, className = "") {
-      const element = this.document.createElement(tag);
-      element.className = className;
-      if (message) this.labels.set(element, message);
-      return element;
+      return UiControl.textNode(this.document, this.labels, tag, message, className);
     }
 
     /** Adds a native keyboard-accessible disclosure for less frequently used statistics. */

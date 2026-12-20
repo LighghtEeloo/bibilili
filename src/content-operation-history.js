@@ -259,11 +259,7 @@
     }
 
     /** @param {string} tag @param {string} className @returns {HTMLElement} */
-    element(tag, className) {
-      const element = this.document.createElement(tag);
-      element.className = className;
-      return element;
-    }
+    element(tag, className) { return UiControl.el(this.document, tag, className); }
 
     /** @param {Date} date @returns {string} Local calendar day key. */
     static dayKey(date) {

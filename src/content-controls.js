@@ -30,6 +30,34 @@
    */
   class UiControl {
     /**
+     * Creates one SVG icon element from an explicit path string.
+     *
+     * @param {Document} document
+     * @param {string} pathData
+     * @param {{ viewBox?: string, size?: number, strokeWidth?: number, className?: string }} [options]
+     * @returns {SVGSVGElement}
+     */
+    static svgIcon(document, pathData, {
+      viewBox = "0 0 24 24",
+      size = 20,
+      strokeWidth = 2,
+      className = "bibilili-local-icon"
+    } = {}) {
+      const svg = document.createElementNS(SVG_NS, "svg");
+      if (className) svg.setAttribute("class", className);
+      for (const [name, value] of Object.entries({
+        viewBox, width: String(size), height: String(size), fill: "none",
+        stroke: "currentColor", "stroke-width": String(strokeWidth),
+        "stroke-linecap": "round", "stroke-linejoin": "round",
+        "aria-hidden": "true", focusable: "false"
+      })) svg.setAttribute(name, value);
+      const path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", pathData);
+      svg.append(path);
+      return svg;
+    }
+
+    /**
      * Creates one decorative extension icon from the shared path registry.
      * Native watch actions use Bilibili's sanitized visual clones instead.
      * @param {Document} document
@@ -38,18 +66,73 @@
      */
     static icon(document, kind) {
       if (!Object.hasOwn(ICON_PATHS, kind)) throw new Error(`Unknown icon: ${kind}`);
-      const svg = document.createElementNS(SVG_NS, "svg");
-      svg.setAttribute("class", "bibilili-local-icon");
-      const path = document.createElementNS(SVG_NS, "path");
-      for (const [name, value] of Object.entries({
-        viewBox: "0 0 24 24", width: "20", height: "20", fill: "none",
-        stroke: "currentColor", "stroke-width": kind === "more" ? "3" : "2",
-        "stroke-linecap": "round", "stroke-linejoin": "round",
-        "aria-hidden": "true", focusable: "false"
-      })) svg.setAttribute(name, value);
-      path.setAttribute("d", ICON_PATHS[kind]);
-      svg.append(path);
-      return svg;
+      return UiControl.svgIcon(document, ICON_PATHS[kind], {
+        strokeWidth: kind === "more" ? 3 : 2
+      });
+    }
+
+    /**
+     * Creates an element with an optional class name.
+     * @param {Document} document
+     * @param {string} tag
+     * @param {string} [className]
+     * @returns {HTMLElement}
+     */
+    static el(document, tag, className = "") {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      return node;
+    }
+
+    /**
+     * Updates textContent only when changed to avoid unnecessary DOM mutations.
+     * @param {Element | null | undefined} element
+     * @param {string} text
+     */
+    static setText(element, text) {
+      if (element && element.textContent !== text) element.textContent = text;
+    }
+
+    /**
+     * Creates a localized element tracked in `labels` for in-place language updates.
+     * @param {Document} document
+     * @param {Map<HTMLElement, string>} labels
+     * @param {string} tag
+     * @param {string | null} message
+     * @param {string} [className]
+     * @returns {HTMLElement}
+     */
+    static textNode(document, labels, tag, message, className = "") {
+      const node = UiControl.el(document, tag, className);
+      if (message) labels.set(node, message);
+      return node;
+    }
+
+    /**
+     * Creates a localized button tracked in `labels` for in-place language updates.
+     * @param {Document} document
+     * @param {Map<HTMLElement, string>} labels
+     * @param {string} className
+     * @param {string | null} message
+     * @param {(event: MouseEvent) => void} onClick
+     * @returns {HTMLButtonElement}
+     */
+    static actionBtn(document, labels, className, message, onClick) {
+      const button = UiControl.button(document, className, onClick);
+      if (message) labels.set(button, message);
+      return button;
+    }
+
+    /**
+     * Refreshes every tracked localized element in place.
+     * @param {Map<HTMLElement, string>} labels
+     * @param {string} language
+     */
+    static syncLabels(labels, language) {
+      const { UiStrings } = window.__bibililiI18n;
+      for (const [node, key] of labels) {
+        UiControl.setText(node, UiStrings.message(key, language));
+      }
     }
 
     /**
@@ -263,5 +346,157 @@
     }
   }
 
-  window.__bibililiControls = Object.freeze({ UiControl, PopupPanel });
+  /**
+   * Shared base for modal bottom-sheet overlays inside `#bibilili-layout-root`,
+   * owning the scrim, dialog ARIA/inert lifecycle, focus trapping, and return.
+   */
+  class ModalSheet {
+    /**
+     * @param {Document} document
+     * @param {HTMLElement} root Extension layout root.
+     * @param {{ id: string, scrimClass?: string, panelClass?: string, focusableSelector?: string, onClose?: (() => void) | null, onFocusFallback?: (() => void) | null }} options
+     */
+    constructor(document, root, {
+      id,
+      scrimClass = "bibilili-browse-scrim",
+      panelClass = "bibilili-browse-panel",
+      focusableSelector = "button, input, select, summary",
+      onClose = null,
+      onFocusFallback = null
+    }) {
+      this.document = document;
+      this.root = root;
+      this.isOpen = false;
+      this.anchor = null;
+      this.onClose = onClose ?? null;
+      this.onFocusFallback = onFocusFallback ?? null;
+      this.focusableSelector = focusableSelector;
+      this.searchInput = null;
+
+      this.scrim = UiControl.el(document, "div", scrimClass);
+      this.scrim.dataset.open = "false";
+      this.scrim.setAttribute("aria-hidden", "true");
+      this.scrim.addEventListener("pointerdown", (event) => event?.stopPropagation?.());
+      this.scrim.addEventListener("click", (event) => {
+        event?.stopPropagation?.();
+        this.close(false);
+      });
+
+      this.panel = UiControl.el(document, "section", panelClass);
+      this.panel.id = id;
+      this.panel.dataset.open = "false";
+      this.panel.tabIndex = -1;
+      this.panel.setAttribute("role", "dialog");
+      this.panel.setAttribute("aria-modal", "true");
+      this.panel.setAttribute("aria-hidden", "true");
+      this.panel.setAttribute("inert", "");
+      this.panel.setAttribute("aria-labelledby", `${id}-title`);
+      this.panel.addEventListener("keydown", (event) => this.handleKeydown(event));
+      this.panel.addEventListener("keyup", (event) => event?.stopPropagation?.());
+      this.panel.addEventListener("keypress", (event) => event?.stopPropagation?.());
+    }
+
+    /** Appends sheet sections and mounts scrim and sheet under the layout root. */
+    mountSheet(...children) {
+      this.panel.append(...children);
+      this.root.append(this.scrim, this.panel);
+    }
+
+    /** Transitions the scrim and dialog into the open interactive state. */
+    openSheet(anchor = null) {
+      if (anchor) this.anchor = anchor;
+      if (!this.isOpen) {
+        this.isOpen = true;
+        this.panel.dataset.open = "true";
+        this.scrim.dataset.open = "true";
+        this.panel.removeAttribute("inert");
+        this.panel.setAttribute("aria-hidden", "false");
+      }
+    }
+
+    /** Moves focus into the search input when present. */
+    focusInitial() {
+      this.searchInput?.focus?.({ preventScroll: true });
+    }
+
+    /** @returns {HTMLElement[]} Visible enabled controls inside the modal sheet. */
+    focusableControls() {
+      return [...this.panel.querySelectorAll(this.focusableSelector)]
+        .filter((control) => !control.disabled && !this.isHiddenWithin(control));
+    }
+
+    /** @param {HTMLElement} control @returns {boolean} */
+    isHiddenWithin(control) {
+      for (let node = control; node && node !== this.panel; node = node.parentElement) {
+        if (node.hidden) return true;
+      }
+      return false;
+    }
+
+    /**
+     * Handles Escape (clear search before closing) and Tab focus trapping.
+     * @param {KeyboardEvent} event
+     * @param {(() => boolean) | null} [onShiftFirst] Optional hook before wrapping backward from the first control.
+     * @returns {boolean}
+     */
+    handleEscapeOrTab(event, onShiftFirst = null) {
+      if (event.key === "Escape" && !event.isComposing) {
+        event.preventDefault();
+        if (!this.clearSearch()) this.close(true);
+        return true;
+      }
+      if (event.key !== "Tab") return false;
+      const controls = this.focusableControls();
+      if (controls.length === 0) {
+        event.preventDefault();
+        this.panel.focus?.({ preventScroll: true });
+        return true;
+      }
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      const active = this.document.activeElement;
+      const inside = this.panel.contains(active);
+      if (event.shiftKey && (active === first || !inside)) {
+        event.preventDefault();
+        if (active === first && onShiftFirst?.()) return true;
+        last.focus?.({ preventScroll: true });
+      } else if (!event.shiftKey && (active === last || !inside)) {
+        event.preventDefault();
+        first.focus?.({ preventScroll: true });
+      }
+      return true;
+    }
+
+    /** Closes the sheet, clears its ARIA/inert state, and manages focus return. */
+    closeSheet(restoreFocus = false) {
+      this.isOpen = false;
+      this.panel.dataset.open = "false";
+      this.scrim.dataset.open = "false";
+      this.panel.setAttribute("aria-hidden", "true");
+      this.panel.setAttribute("inert", "");
+      const anchor = this.anchor;
+      this.anchor = null;
+      this.onClose?.();
+      if (restoreFocus) {
+        if (anchor?.isConnected && !anchor.disabled && !anchor.hidden) {
+          anchor.focus?.({ preventScroll: true });
+        } else {
+          this.onFocusFallback?.();
+          if (this.panel.contains(this.document.activeElement)) {
+            this.document.activeElement.blur?.();
+          }
+        }
+      } else if (this.panel.contains(this.document.activeElement)) {
+        this.document.activeElement.blur?.();
+      }
+    }
+
+    /** Removes scrim and panel elements from the DOM. */
+    destroySheet() {
+      this.scrim.remove();
+      this.panel.remove();
+    }
+  }
+
+  window.__bibililiControls = Object.freeze({ UiControl, PopupPanel, ModalSheet });
 })();

@@ -382,7 +382,9 @@
         return null;
       }
 
-      return SourceRoute.normalize(record);
+      return record.folderId !== undefined
+        ? { sourceKind: record.sourceKind, folderId: record.folderId }
+        : { sourceKind: record.sourceKind };
     }
 
     /**
@@ -401,13 +403,14 @@
         }
 
         const record = JSON.parse(raw);
+        const route = CardNavigationOriginStore.freshRoute(record);
 
-        if (!CardNavigationOriginStore.isFresh(record)) {
+        if (!route) {
           return null;
         }
 
         return {
-          ...SourceRoute.normalize(record),
+          ...route,
           targetRouteKey: record.targetRouteKey,
           createdAt: Number(record.createdAt),
           geometry: CardNavigationOriginStore.validGeometry(record.geometry)
@@ -436,23 +439,34 @@
     }
 
     /**
-     * Returns true when an origin record is valid for the current tab.
+     * Returns the normalized origin route when a record is valid for the current tab.
      *
      * @param {CardNavigationOriginRecord | Record<string, unknown> | null | undefined}
      * record
+     * @returns {SourceRouteRecord | null}
+     */
+    static freshRoute(record) {
+      const age = Date.now() - Number(record?.createdAt);
+      if (
+        typeof record?.targetRouteKey !== "string" ||
+        !record.targetRouteKey ||
+        !Number.isFinite(age) ||
+        age < 0 ||
+        age > CARD_NAVIGATION_ORIGIN_TTL_MS
+      ) {
+        return null;
+      }
+      return SourceRoute.normalize(record);
+    }
+
+    /**
+     * Returns true when an origin record is valid for the current tab.
+     *
+     * @param {CardNavigationOriginRecord | Record<string, unknown> | null | undefined} record
      * @returns {boolean}
      */
     static isFresh(record) {
-      const age = Date.now() - Number(record?.createdAt);
-
-      return (
-        Boolean(SourceRoute.normalize(record)) &&
-        typeof record?.targetRouteKey === "string" &&
-        Boolean(record.targetRouteKey) &&
-        Number.isFinite(age) &&
-        age >= 0 &&
-        age <= CARD_NAVIGATION_ORIGIN_TTL_MS
-      );
+      return Boolean(CardNavigationOriginStore.freshRoute(record));
     }
 
     /**
@@ -523,17 +537,16 @@
         }
 
         const record = JSON.parse(raw);
+        const route = record?.pageRouteKey === pageRouteKey && typeof record?.isRailOpen === "boolean"
+          ? SourceRoute.normalize(record)
+          : null;
 
-        if (
-          record?.pageRouteKey !== pageRouteKey ||
-          !SourceRoute.normalize(record) ||
-          typeof record?.isRailOpen !== "boolean"
-        ) {
+        if (!route) {
           return null;
         }
 
         return {
-          ...SourceRoute.normalize(record),
+          ...route,
           isRailOpen: record.isRailOpen
         };
       } catch (_error) {

@@ -174,10 +174,13 @@ test("all three locale catalogs contain every UiMessage key with non-empty trans
       enKeys,
       `locale ${locale} key set must match en`
     );
-    for (const key of Object.values(UiMessage)) {
+    for (const key of enKeys) {
       const entry = catalogs[locale][key];
       assert.ok(entry && typeof entry.message === "string" && entry.message.trim().length > 0,
         `missing or empty ${locale}.${key}`);
     }
+  }
+  for (const key of Object.values(UiMessage)) {
+    assert.ok(Object.hasOwn(catalogs.en, key), `UiMessage key missing from en catalog: ${key}`);
   }
 });

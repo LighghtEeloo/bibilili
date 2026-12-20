@@ -84,25 +84,6 @@ test("pairing state reads defaults, persists trimmed token and port, and never l
   });
   assert.deepEqual(portOnly, { ok: true, data: { paired: true, port: 49000 } });
   assert.equal(storage.data.get(STORAGE_TOKEN_KEY), "secret-token-123");
-
-  const cleared = await relay.handleMessage({ type: CACHE_MESSAGE_TYPE, op: "clearPairing" });
-  assert.deepEqual(cleared, { ok: true, data: { paired: false, port: 49000 } });
-  assert.equal(storage.data.has(STORAGE_TOKEN_KEY), false);
-  assert.equal(storage.data.get(STORAGE_PORT_KEY), 49000);
-
-  // Whitespace-only token clears pairing without failing.
-  await relay.handleMessage({
-    type: CACHE_MESSAGE_TYPE,
-    op: "setPairing",
-    payload: { token: "abc" }
-  });
-  const blank = await relay.handleMessage({
-    type: CACHE_MESSAGE_TYPE,
-    op: "setPairing",
-    payload: { token: "   " }
-  });
-  assert.deepEqual(blank, { ok: true, data: { paired: false, port: 49000 } });
-  assert.equal(storage.data.has(STORAGE_TOKEN_KEY), false);
 });
 
 test("setPairing rejects invalid ports and tokens without mutating storage", async () => {
@@ -125,7 +106,7 @@ test("setPairing rejects invalid ports and tokens without mutating storage", asy
     assert.equal(result.error.code, "invalid_request");
   }
 
-  for (const payload of [null, {}, { token: 123 }]) {
+  for (const payload of [null, {}, { token: 123 }, { token: "" }, { token: "   " }]) {
     const result = await relay.handleMessage({
       type: CACHE_MESSAGE_TYPE,
       op: "setPairing",

@@ -139,11 +139,7 @@
     }
 
     /** @param {string} tag @param {string} className @returns {HTMLElement} */
-    element(tag, className) {
-      const element = this.document.createElement(tag);
-      element.className = className;
-      return element;
-    }
+    element(tag, className) { return UiControl.el(this.document, tag, className); }
 
     /** @param {string} key @returns {string} */
     message(key) { return UiStrings.message(key, this.language); }
@@ -199,7 +195,7 @@
       if (!searchable && this.document.activeElement === this.search) this.refreshButton.focus();
       this.search.hidden = !searchable;
       this.heading.hidden = searchable;
-      const query = (this.search.value ?? "").trim().normalize("NFKC").toLowerCase();
+      const query = UiStrings.normalizeSearch(this.search.value).trim();
       const numbers = new Intl.NumberFormat(UiStrings.numberLocale(this.language));
       const defaultTag = this.message(UiMessage.FAVORITES_DEFAULT_TAG);
       const available = new Set();
@@ -217,7 +213,7 @@
         row.tag.hidden = !folder.isDefault;
         row.count.textContent = folder.count === null ? "" : numbers.format(folder.count);
         row.button.setAttribute("aria-pressed", String(folder.id === this.source?.folderId));
-        row.button.hidden = !folder.title.normalize("NFKC").toLowerCase().includes(query);
+        row.button.hidden = !UiStrings.normalizeSearch(folder.title).includes(query);
         if (!row.button.hidden) matches += 1;
         UiControl.place(this.list, row.button, previous);
         previous = row.button;

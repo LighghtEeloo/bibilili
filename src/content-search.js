@@ -318,6 +318,26 @@
         .filter(Boolean);
     }
 
+    static buildVideoItem(entry, language, author, rawViews) {
+      const bvid = BilibiliRoute.cleanBvid(typeof entry.bvid === "string" ? entry.bvid : "");
+      const title = SiteSearchAdapter.plainText(entry.title);
+      if (!bvid || !title) return null;
+
+      const durationSeconds = SiteSearchAdapter.durationSeconds(entry.duration);
+      const item = {
+        targetUrl: BilibiliRoute.videoUrl({ bvid }),
+        title,
+        thumbnailUrl: SiteSearchAdapter.thumbnailUrl(entry.pic),
+        sourceKind: SITE_SEARCH_KIND,
+        duration: SiteSearchAdapter.formatDuration(durationSeconds),
+        author: SiteSearchAdapter.plainText(author) || null,
+        viewCount: SiteSearchAdapter.viewCount(rawViews, language),
+        progress: null
+      };
+      if (durationSeconds !== null) item.durationSeconds = durationSeconds;
+      return item;
+    }
+
     /**
      * @param {object} entry One homepage recommendation feed entry.
      * @param {string} language
@@ -328,23 +348,7 @@
       if (entry.goto && entry.goto !== "av") return null;
       // Note: Bilibili mixes promoted/ad cards carrying business_info into feed/rcmd.
       if (entry.business_info || entry.is_ads) return null;
-      const bvid = BilibiliRoute.cleanBvid(typeof entry.bvid === "string" ? entry.bvid : "");
-      const title = SiteSearchAdapter.plainText(entry.title);
-      if (!bvid || !title) return null;
-
-      const durationSeconds = SiteSearchAdapter.durationSeconds(entry.duration);
-      const item = {
-        targetUrl: BilibiliRoute.videoUrl({ bvid }),
-        title,
-        thumbnailUrl: SiteSearchAdapter.thumbnailUrl(entry.pic),
-        sourceKind: SITE_SEARCH_KIND,
-        duration: SiteSearchAdapter.formatDuration(durationSeconds),
-        author: SiteSearchAdapter.plainText(entry.owner?.name) || null,
-        viewCount: SiteSearchAdapter.viewCount(entry.stat?.view, language),
-        progress: null
-      };
-      if (durationSeconds !== null) item.durationSeconds = durationSeconds;
-      return item;
+      return SiteSearchAdapter.buildVideoItem(entry, language, entry.owner?.name, entry.stat?.view);
     }
 
     /**
@@ -355,23 +359,7 @@
     static itemFromEntry(entry, language) {
       if (!entry || typeof entry !== "object") return null;
       if (entry.type && entry.type !== "video") return null;
-      const bvid = BilibiliRoute.cleanBvid(typeof entry.bvid === "string" ? entry.bvid : "");
-      const title = SiteSearchAdapter.plainText(entry.title);
-      if (!bvid || !title) return null;
-
-      const durationSeconds = SiteSearchAdapter.durationSeconds(entry.duration);
-      const item = {
-        targetUrl: BilibiliRoute.videoUrl({ bvid }),
-        title,
-        thumbnailUrl: SiteSearchAdapter.thumbnailUrl(entry.pic),
-        sourceKind: SITE_SEARCH_KIND,
-        duration: SiteSearchAdapter.formatDuration(durationSeconds),
-        author: SiteSearchAdapter.plainText(entry.author) || null,
-        viewCount: SiteSearchAdapter.viewCount(entry.play, language),
-        progress: null
-      };
-      if (durationSeconds !== null) item.durationSeconds = durationSeconds;
-      return item;
+      return SiteSearchAdapter.buildVideoItem(entry, language, entry.author, entry.play);
     }
 
     /**
@@ -431,13 +419,7 @@
      * @returns {string | null}
      */
     static formatDuration(seconds) {
-      if (!seconds) return null;
-      const hours = Math.floor(seconds / 3600);
-      const minutes = Math.floor((seconds % 3600) / 60);
-      const remainder = String(seconds % 60).padStart(2, "0");
-      return hours > 0
-        ? `${hours}:${String(minutes).padStart(2, "0")}:${remainder}`
-        : `${minutes}:${remainder}`;
+      return UiStrings.formatDuration(seconds);
     }
 
     /**
@@ -446,18 +428,7 @@
      * @returns {string | null}
      */
     static viewCount(value, language) {
-      const count = Number(value);
-      if (!Number.isFinite(count) || count <= 0) return null;
-      let label = String(count);
-      try {
-        label = new Intl.NumberFormat(UiStrings.numberLocale(language), {
-          maximumFractionDigits: 1,
-          notation: "compact"
-        }).format(count);
-      } catch (_error) {
-        // Keep the plain count.
-      }
-      return UiStrings.viewCount(label, language);
+      return UiStrings.compactViewCount(value, language);
     }
   }
 

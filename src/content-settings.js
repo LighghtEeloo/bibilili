@@ -370,9 +370,6 @@
       this.syncSelectedTab();
       const opening = !this.panel.isOpen;
       if (opening && this.tab === SettingsTab.PERFORMANCE) this.refreshPerformance();
-      if (opening && this.tab === SettingsTab.CACHE && this.cacheView) {
-        this.cacheView.mount(this.panels.get(SettingsTab.CACHE));
-      }
       this.render();
       if (opening) this.options.onOpen();
       this.panel.toggle(anchor);
@@ -505,16 +502,12 @@
 
     /** @param {string} tag @param {string} [className] @returns {HTMLElement} */
     element(tag, className = "") {
-      const element = this.document.createElement(tag);
-      element.className = className;
-      return element;
+      return UiControl.el(this.document, tag, className);
     }
 
     /** Creates a localized text node whose label is refreshed in place. */
     text(tag, message, className = "") {
-      const element = this.element(tag, className);
-      this.labels.set(element, message);
-      return element;
+      return UiControl.textNode(this.document, this.labels, tag, message, className);
     }
 
     /** Creates the Features view selector without changing feature values or tab availability. */
@@ -724,9 +717,6 @@
       this.tab = tab;
       SettingsTabPreference.write(tab);
       if (tab === SettingsTab.PERFORMANCE) this.refreshPerformance();
-      if (tab === SettingsTab.CACHE && this.cacheView) {
-        this.cacheView.mount(this.panels.get(SettingsTab.CACHE));
-      }
       this.render();
       this.syncCacheSurface();
       this.panel.position();
@@ -838,10 +828,7 @@
       this.panel.root.lang = this.language;
       this.panel.root.setAttribute("aria-label", message(UiMessage.SETTINGS_LABEL));
       UiControl.setLabel(this.closeButton, message(UiMessage.CLOSE_LABEL));
-      for (const [element, key] of this.labels) {
-        const label = message(key);
-        if (element.textContent !== label) element.textContent = label;
-      }
+      UiControl.syncLabels(this.labels, this.language);
       for (const [button, key] of this.helpButtons) {
         button.setAttribute("aria-label", UiStrings.message(UiMessage.SETTINGS_HELP_LABEL, this.language, [message(key)]));
       }

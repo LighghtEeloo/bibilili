@@ -119,7 +119,6 @@
           case "hasPermission": return await this.hasPermission();
           case "getPairingState": return await this.getPairingState();
           case "setPairing": return await this.setPairing(message.payload);
-          case "clearPairing": return await this.clearPairing();
           case "request": return await this.forwardRequest(message.payload);
           default: return fail("invalid_request", "Unsupported cache operation.");
         }
@@ -283,8 +282,8 @@
       const hasToken = payload.token !== undefined;
       const hasPort = payload.port !== undefined;
       if (!hasToken && !hasPort) return fail("invalid_request", "Token or port is required.");
-      if (hasToken && typeof payload.token !== "string") {
-        return fail("invalid_request", "Token must be a string.");
+      if (hasToken && (typeof payload.token !== "string" || !payload.token.trim())) {
+        return fail("invalid_request", "Token must be a non-empty string.");
       }
       const nextPort = hasPort ? parsePort(payload.port) : null;
       if (hasPort && nextPort === null) {
@@ -295,25 +294,12 @@
       const updates = {};
       let paired = Boolean(current.token);
       if (hasToken) {
-        const trimmed = payload.token.trim();
-        if (trimmed) {
-          updates[STORAGE_TOKEN_KEY] = trimmed;
-          paired = true;
-        } else {
-          await this.storage.remove(STORAGE_TOKEN_KEY);
-          paired = false;
-        }
+        updates[STORAGE_TOKEN_KEY] = payload.token.trim();
+        paired = true;
       }
       if (nextPort !== null) updates[STORAGE_PORT_KEY] = nextPort;
       if (Object.keys(updates).length > 0) await this.storage.set(updates);
       return { ok: true, data: { paired, port: nextPort ?? current.port } };
-    }
-
-    /** Removes the stored pairing token while preserving the configured port. */
-    async clearPairing() {
-      await this.storage.remove(STORAGE_TOKEN_KEY);
-      const { port } = await this.readPairing();
-      return { ok: true, data: { paired: false, port } };
     }
 
     /**

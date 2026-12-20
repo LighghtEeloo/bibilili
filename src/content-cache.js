@@ -67,43 +67,11 @@
     [CacheErrorCode.INTERNAL_ERROR]: UiMessage.CACHE_ERROR_INTERNAL_ERROR
   });
 
-  /** @param {Document} doc @param {string} tag @param {string} [className] @returns {HTMLElement} */
-  function el(doc, tag, className = "") {
-    const node = doc.createElement(tag);
-    if (className) node.className = className;
-    return node;
-  }
-
-  /** Creates a localized element tracked in `labels` for in-place language updates. */
-  function textNode(doc, labels, tag, message, className = "") {
-    const node = el(doc, tag, className);
-    labels.set(node, message);
-    return node;
-  }
-
-  /** Creates a localized button using `UiControl.button`. */
-  function actionBtn(doc, labels, className, message, onClick) {
-    const button = UiControl.button(doc, className, onClick);
-    if (message) labels.set(button, message);
-    return button;
-  }
-
-  /** Refreshes every tracked localized element in place. */
-  function syncLabels(labels, language) {
-    for (const [node, key] of labels) {
-      const text = UiStrings.message(key, language);
-      if (node.textContent !== text) node.textContent = text;
-    }
-  }
+  const { el, textNode, actionBtn, syncLabels } = UiControl;
 
   /** Formats remaining seconds as `m:ss` or `h:mm:ss`. @param {number | null | undefined} seconds */
   function formatEta(seconds) {
-    if (!Number.isFinite(seconds) || seconds <= 0) return "";
-    const total = Math.round(seconds);
-    const hours = Math.floor(total / 3600);
-    const minutes = Math.floor((total % 3600) / 60);
-    const pad = (value) => String(value).padStart(2, "0");
-    return hours > 0 ? `${hours}:${pad(minutes)}:${pad(total % 60)}` : `${minutes}:${pad(total % 60)}`;
+    return UiStrings.formatDuration(seconds, { round: true }) ?? "";
   }
 
   /** Parses a port string into an integer inside `1024..65535`. */
@@ -1292,7 +1260,7 @@
       this.startButton.textContent = count > 1 ? message(UiMessage.CACHE_START_COUNT_BUTTON, [String(count)]) : message(UiMessage.CACHE_START_BUTTON);
       this.startButton.disabled = !isReady || count === 0 || this.submitting;
 
-      const showConfirm = this.pendingConfirmCount > CACHE_BATCH_CONFIRM_THRESHOLD;
+      const showConfirm = CacheController.needsBatchConfirmation(this.pendingConfirmCount);
       this.confirmBar.hidden = !showConfirm;
       if (showConfirm) this.confirmText.textContent = message(UiMessage.CACHE_CONFIRM_BATCH, [String(this.pendingConfirmCount)]);
 
@@ -1448,7 +1416,7 @@
   });
 
   window.__bibililiCache = Object.freeze({
-    CACHE_POPUP_ID, CACHE_BATCH_CONFIRM_THRESHOLD, DEFAULT_CACHE_PORT,
-    CacheController, CacheSettingsView, CachePopupView, CacheUiHelpers, formatEta
+    CACHE_POPUP_ID,
+    CacheController, CacheSettingsView, CachePopupView, CacheUiHelpers
   });
 })();
