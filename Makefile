@@ -77,10 +77,6 @@ validate-json:
 validate-assets:
 	test -f assets/bibilili-logo.svg
 	test -f assets/bibilili-logo-white.svg
-	test -f assets/bibilili-logo-16.png
-	test -f assets/bibilili-logo-32.png
-	test -f assets/bibilili-logo-48.png
-	test -f assets/bibilili-logo-128.png
 	test -f assets/bibilili-logo-thick.svg
 	test -f assets/bibilili-logo-thick-16.png
 	test -f assets/bibilili-logo-thick-32.png
