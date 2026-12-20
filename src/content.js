@@ -16218,8 +16218,10 @@
             kind, message: RAIL_ACTION_MESSAGES[kind]
           })) },
           { message: UiMessage.WATCH_ACTIONS_LABEL, actions: WATCH_ACTION_ORDER.map((kind) => ({
-            kind, message: kind === WatchActionKind.SHARE
-              ? UiMessage.WATCH_ACTION_COPY_LINK_LABEL : WATCH_ACTION_LABEL_MESSAGE_NAMES[kind]
+            kind,
+            message: kind === WatchActionKind.SHARE
+              ? UiMessage.WATCH_ACTION_COPY_LINK_LABEL : WATCH_ACTION_LABEL_MESSAGE_NAMES[kind],
+            ...(kind === WatchActionKind.CACHE ? { feature: "localCache" } : {})
           })) }
         ],
         onChange: (preferences) => this.setPreferences(preferences),
@@ -16259,6 +16261,7 @@
         if (event.storageArea !== window.localStorage) return;
         if (event.key === null || event.key === SettingsPreference.key) {
           this.setPreferences(SettingsPreference.read(), false);
+          void this.cacheController.verifyEnabledPermission();
         }
         if (event.key === null || event.key === ActivationPreference.key) {
           const enabled = ActivationPreference.readEnabled();
@@ -16320,6 +16323,7 @@
       window.addEventListener("storage", this.storageHandler);
       this.updateRuntimeActivity();
       this.renderFloatingActivation();
+      void this.cacheController.verifyEnabledPermission();
       this.startPageReconciliation(false);
     }
 

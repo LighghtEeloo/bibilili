@@ -240,7 +240,8 @@ test("localCache defaults off: Cache tab and dock action stay absent with zero c
   assert.equal(timers.size, 0);
   assert.equal(settingsView.tabs.get(SettingsTab.CACHE).hidden, true);
   assert.equal(settingsView.cacheView.root, null);
-  assert.ok(settingsView.actions.has(WatchActionKind.CACHE), "Action bar retains Cache placement row");
+  assert.equal(settingsView.actions.get(WatchActionKind.CACHE).row.hidden, true, "Action bar hides Cache row while disabled");
+  assert.equal(controller.preferences.pinnedActions.cache, true, "Cache placement preference remains preserved");
 });
 
 test("Local cache switch requests permission synchronously on enable, reverts on denial, and cleans up on disable", async (t) => {
@@ -313,6 +314,7 @@ test("Local cache switch requests permission synchronously on enable, reverts on
   assert.equal(controller.preferences.features.localCache, true);
   assert.equal(SettingsPreference.read().features.localCache, true);
   assert.equal(settingsView.tabs.get(SettingsTab.CACHE).hidden, false);
+  assert.equal(settingsView.actions.get(WatchActionKind.CACHE).row.hidden, false, "Action bar shows Cache row once enabled");
   const tabKeys = [...settingsView.tabs.keys()];
   assert.equal(tabKeys.indexOf(SettingsTab.CACHE), tabKeys.indexOf(SettingsTab.ACTIONS) + 1);
   assert.equal(tabKeys.indexOf(SettingsTab.OPERATION_HISTORY), tabKeys.indexOf(SettingsTab.CACHE) + 1);
@@ -346,6 +348,7 @@ test("Local cache switch requests permission synchronously on enable, reverts on
   assert.equal(settingsView.tab, SettingsTab.FEATURES);
   assert.equal(SettingsTabPreference.read(), SettingsTab.FEATURES);
   assert.equal(settingsView.tabs.get(SettingsTab.CACHE).hidden, true);
+  assert.equal(settingsView.actions.get(WatchActionKind.CACHE).row.hidden, true, "Action bar hides Cache row when disabled");
   assert.equal(document.activeElement, settingsView.tabs.get(SettingsTab.FEATURES));
   assert.equal(settingsView.cacheView.active, false);
   assert.equal(cachePopup.isOpen, false);
@@ -354,6 +357,59 @@ test("Local cache switch requests permission synchronously on enable, reverts on
 
   layout.renderWatchActionGroup(layout.currentActions, anchor);
   assert.equal(layout.actionButtons.get(WatchActionKind.CACHE), undefined, "dock cache button is removed when off");
+
+  // Re-enable, move Cache to More, focus its Action bar button, then disable via storage sync.
+  toggle.checked = true;
+  toggle.dispatch("change");
+  resolvePermission({ ok: true, data: { granted: true } });
+  await flushAsync();
+  assert.equal(settingsView.actions.get(WatchActionKind.CACHE).row.hidden, false);
+  settingsView.selectTab(SettingsTab.ACTIONS);
+  const cachePlacementButton = settingsView.actions.get(WatchActionKind.CACHE).button;
+  cachePlacementButton.dispatch("click");
+  assert.equal(controller.preferences.pinnedActions.cache, false);
+  cachePlacementButton.focus();
+  assert.equal(document.activeElement, cachePlacementButton);
+
+  SettingsPreference.write({
+    ...controller.preferences,
+    features: { ...controller.preferences.features, localCache: false }
+  });
+  controller.onStorageChange({ key: SettingsPreference.key, storageArea: global.localStorage });
+  assert.equal(settingsView.actions.get(WatchActionKind.CACHE).row.hidden, true);
+  assert.equal(document.activeElement, settingsView.tabs.get(SettingsTab.ACTIONS));
+  assert.equal(controller.preferences.pinnedActions.cache, false, "hidden row retains saved placement");
+});
+
+test("startup permission check disables stale localCache without sending HTTP requests", async (t) => {
+  const { controller, cacheController, settingsView, layout, anchor, sent, timers } = await cacheUiFixture(t, {
+    viewMode: SettingsViewMode.FULLY_FLEDGED,
+    localCache: true,
+    responder: async (message) => {
+      if (message.op === "hasPermission") return { ok: true, data: { granted: false } };
+      return undefined;
+    }
+  });
+  t.mock.method(settingsView.panel, "position", () => {});
+
+  assert.equal(controller.preferences.features.localCache, true);
+  assert.ok(layout.actionButtons.get(WatchActionKind.CACHE));
+  settingsView.toggle(anchor);
+  assert.equal(settingsView.tabs.get(SettingsTab.CACHE).hidden, false);
+  assert.equal(settingsView.actions.get(WatchActionKind.CACHE).row.hidden, false);
+
+  const ok = await cacheController.verifyEnabledPermission();
+  assert.equal(ok, false);
+  assert.equal(controller.preferences.features.localCache, false);
+  assert.equal(SettingsPreference.read().features.localCache, false);
+  assert.equal(settingsView.tabs.get(SettingsTab.CACHE).hidden, true);
+  assert.equal(settingsView.actions.get(WatchActionKind.CACHE).row.hidden, true);
+  assert.equal(settingsView.localCacheInput.checked, false);
+  assert.equal(timers.size, 0);
+  assert.equal(sent.filter((m) => m.op === "request").length, 0);
+
+  layout.renderWatchActionGroup(layout.currentActions, anchor);
+  assert.equal(layout.actionButtons.get(WatchActionKind.CACHE), undefined);
 });
 
 test("external permission revocation turns localCache off cleanly on retest and hides Cache surfaces", async (t) => {

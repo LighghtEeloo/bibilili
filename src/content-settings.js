@@ -477,7 +477,13 @@
           const button = UiControl.button(this.document, "bibilili-settings-placement", () => {
             this.change("pinnedActions", definition.kind, !this.preferences.pinnedActions[definition.kind]);
           });
-          this.actions.set(definition.kind, { visual, button, label });
+          this.actions.set(definition.kind, {
+            row,
+            visual,
+            button,
+            label,
+            feature: definition.feature ?? null
+          });
           row.append(name, button);
           actions.append(row);
         }
@@ -752,6 +758,19 @@
       if (moveFocus && this.panel.isOpen) this.viewModeSelect.focus({ preventScroll: true });
     }
 
+    /** Hides feature-gated action rows while retaining their saved bar or More placement. */
+    syncActionVisibility() {
+      const focused = this.document.activeElement;
+      let moveFocus = false;
+      for (const { row, feature } of this.actions.values()) {
+        if (!feature) continue;
+        const hidden = !this.preferences.features[feature];
+        if (hidden && row.contains(focused)) moveFocus = true;
+        row.hidden = hidden;
+      }
+      if (moveFocus && this.panel.isOpen) this.tabs.get(SettingsTab.ACTIONS)?.focus({ preventScroll: true });
+    }
+
     /** Falls back from an unavailable saved tab and keeps focus out of hidden content. */
     syncSelectedTab() {
       if (this.isTabAvailable(this.tab)) return;
@@ -814,6 +833,7 @@
       if (!this.panel.root) return;
       this.syncSelectedTab();
       this.syncViewModeVisibility();
+      this.syncActionVisibility();
       const message = (key) => UiStrings.message(key, this.language);
       this.panel.root.lang = this.language;
       this.panel.root.setAttribute("aria-label", message(UiMessage.SETTINGS_LABEL));
@@ -849,7 +869,8 @@
         button.tabIndex = active ? 0 : -1;
         this.panels.get(key).hidden = !active;
       }
-      for (const [kind, { visual, button, label }] of this.actions) {
+      for (const [kind, { row, visual, button, label }] of this.actions) {
+        if (row.hidden) continue;
         const pinned = this.preferences.pinnedActions[kind];
         const placement = message(pinned ? UiMessage.SETTINGS_ON_BAR_LABEL : UiMessage.SETTINGS_IN_MORE_LABEL);
         button.textContent = placement;

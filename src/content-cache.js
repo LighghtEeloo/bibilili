@@ -418,6 +418,24 @@
       return this.client.requestPermission(language);
     }
 
+    /**
+     * Reconciles a persisted `localCache: true` site preference with actual
+     * extension loopback permission without sending any loopback HTTP request.
+     */
+    async verifyEnabledPermission() {
+      if (this.disposed || !this.enabled) return true;
+      const response = await this.client.hasPermission();
+      if (this.disposed || !this.enabled) return false;
+      if (response?.ok && response.data?.granted === false) {
+        this.checkPermissionRevoked({
+          ok: false,
+          error: { code: CacheErrorCode.PERMISSION_REQUIRED, detail: null }
+        });
+        return false;
+      }
+      return true;
+    }
+
     /** Turns Local Cache off cleanly when host permission was revoked externally. */
     checkPermissionRevoked(response) {
       if (this.disposed || response?.ok || response?.error?.code !== CacheErrorCode.PERMISSION_REQUIRED) {
