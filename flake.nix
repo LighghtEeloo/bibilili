@@ -92,7 +92,7 @@
           };
 
           config = lib.mkIf cfg.enable (lib.mkMerge [
-            (lib.mkIf pkgs.stdenv.isLinux {
+            (lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
               systemd.user.services.bibilili-cache = {
                 Unit = {
                   Description = "Bibilili local cache service";
@@ -110,7 +110,7 @@
               };
             })
 
-            (lib.mkIf pkgs.stdenv.isDarwin {
+            (lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
               launchd.agents.bibilili-cache = {
                 enable = true;
                 config = {
@@ -153,7 +153,6 @@
             modules = [
               homeModule
               {
-                _module.args = { inherit pkgs; };
                 options = {
                   systemd.user.services = pkgs.lib.mkOption {
                     type = pkgs.lib.types.attrsOf pkgs.lib.types.anything;
@@ -164,10 +163,13 @@
                     default = { };
                   };
                 };
-                config.services.bibilili-cache = {
-                  enable = true;
-                  port = 47125;
-                  dataDir = "/var/lib/bibilili-cache";
+                config = {
+                  _module.args = { inherit pkgs; };
+                  services.bibilili-cache = {
+                    enable = true;
+                    port = 47125;
+                    dataDir = "/var/lib/bibilili-cache";
+                  };
                 };
               }
             ];
@@ -181,7 +183,7 @@
             "/var/lib/bibilili-cache"
           ];
           homeCheckOk =
-            if pkgs.stdenv.isLinux then
+            if pkgs.stdenv.hostPlatform.isLinux then
               evaluatedHome.config.systemd.user.services.bibilili-cache.Service.ExecStart
               == pkgs.lib.escapeShellArgs expectedArgs
             else
