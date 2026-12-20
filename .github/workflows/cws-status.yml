@@ -1,0 +1,31 @@
+name: Probe CWS status
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    environment: chrome-web-store
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+      - name: Fetch Chrome Web Store item status
+        env:
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ vars.CWS_EXTENSION_ID }}
+          CWS_SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
+        run: |
+          node --input-type=module -e "
+          import { getAccessToken } from './scripts/publish-chrome.mjs';
+          const token = await getAccessToken(process.env.CWS_SERVICE_ACCOUNT_JSON);
+          const url = 'https://chromewebstore.googleapis.com/v2/publishers/' + process.env.CWS_PUBLISHER_ID + '/items/' + process.env.CWS_EXTENSION_ID + ':fetchStatus';
+          const res = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+          console.log('status', res.status);
+          console.log(await res.text());
+          "
