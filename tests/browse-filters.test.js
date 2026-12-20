@@ -34,13 +34,14 @@ function titles(list) {
 }
 
 test("search requires every whitespace-separated term in the title or author", () => {
-  assert.deepEqual(titles(ListSearch.filter(items, "vlog muzi")), ["City night ride vlog"]);
-  assert.deepEqual(titles(ListSearch.filter(items, "VLOG")), [
+  const empty = BrowseFilters.empty();
+  assert.deepEqual(titles(BrowseFilters.apply(items, "vlog muzi", empty)), ["City night ride vlog"]);
+  assert.deepEqual(titles(BrowseFilters.apply(items, "VLOG", empty)), [
     "City night ride vlog",
     "Weekend camping vlog"
   ]);
-  assert.deepEqual(titles(ListSearch.filter(items, "vlog　aka")), ["Weekend camping vlog"]);
-  assert.equal(ListSearch.filter(items, "   "), items);
+  assert.deepEqual(titles(BrowseFilters.apply(items, "vlog　aka", empty)), ["Weekend camping vlog"]);
+  assert.equal(BrowseFilters.apply(items, "   ", empty), items);
 });
 
 test("facets filter by status, duration bucket, and exact author", () => {

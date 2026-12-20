@@ -460,16 +460,6 @@
     }
 
     /**
-     * Returns true when an origin record is valid for the current tab.
-     *
-     * @param {CardNavigationOriginRecord | Record<string, unknown> | null | undefined} record
-     * @returns {boolean}
-     */
-    static isFresh(record) {
-      return Boolean(CardNavigationOriginStore.freshRoute(record));
-    }
-
-    /**
      * Clears the pending tab-scoped origin route.
      */
     static clear() {

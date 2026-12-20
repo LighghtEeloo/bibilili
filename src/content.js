@@ -2,7 +2,7 @@
   "use strict";
 
   const { DomProbe } = window.__bibililiDom;
-  const { UiControl, PopupPanel } = window.__bibililiControls;
+  const { UiControl, PopupPanel, ModalSheet } = window.__bibililiControls;
   const { CacheJobState, CacheTarget } = window.__bibililiCacheClient;
   const { CACHE_POPUP_ID, CacheController, CachePopupView } = window.__bibililiCache;
   const { CachePanel } = window.__bibililiCachePanel;
@@ -299,28 +299,6 @@
     "[data-key]"
   ].join(",");
 
-  const VIDEO_POD_ITEM_CLASS_SELECTOR = [
-    ".video-pod__item",
-    "[class*='video-pod__item']",
-    ".video-pod-item",
-    "[class*='video-pod-item']",
-    ".pod-item",
-    "[class*='pod-item']",
-    ".simple-base-item",
-    "[class*='simple-base-item']",
-    ".normal-base-item",
-    "[class*='normal-base-item']",
-    ".page-item",
-    "[class*='page-item']",
-    ".singlep-list-item-inner",
-    ".multip-list-item"
-  ].join(",");
-
-  const VIDEO_POD_ITEM_SELECTOR = [
-    VIDEO_POD_ITEM_CLASS_SELECTOR,
-    "li"
-  ].join(",");
-
   const VIDEO_POD_ARCHIVE_ITEM_SELECTOR = [
     ".video-pod__item",
     "[class*='video-pod__item']",
@@ -335,6 +313,20 @@
     "[class*='page-item']",
     ".singlep-list-item-inner",
     ".multip-list-item"
+  ].join(",");
+
+  const VIDEO_POD_ITEM_CLASS_SELECTOR = [
+    VIDEO_POD_ARCHIVE_ITEM_SELECTOR,
+    ".simple-base-item",
+    "[class*='simple-base-item']",
+    ".normal-base-item",
+    "[class*='normal-base-item']",
+    VIDEO_PART_ITEM_SELECTOR
+  ].join(",");
+
+  const VIDEO_POD_ITEM_SELECTOR = [
+    VIDEO_POD_ITEM_CLASS_SELECTOR,
+    "li"
   ].join(",");
 
   const VIDEO_POD_MULTIPART_LIST_SELECTOR = ".video-pod__list.multip";
@@ -387,7 +379,7 @@
   const THUMBNAIL_PLACEHOLDER_NAME_PATTERN =
     /(?:^|[._-])(?:blank|default(?:[._-]?(?:cover|image|pic))?|empty|gray|grey|lazyload|loading|no[._-]?(?:cover|image|pic)|placeholder|spacer|transparent)(?:[._-]|$)/i;
 
-  const LAZY_MUTATION_ATTRIBUTE_FILTER = Object.freeze([
+  const LAZY_MUTATION_ATTRIBUTE_FILTER = Object.freeze([...new Set([
     "id",
     "class",
     "lang",
@@ -403,26 +395,12 @@
     "data-i18n-locale",
     "style",
     "href",
-    "src",
-    "srcset",
-    "data-src",
-    "data-original",
-    "data-lazy-src",
-    "data-lazyload-src",
-    "data-cover",
-    "data-url",
-    "data-href",
-    "data-link",
-    "data-arcurl",
-    "data-key",
-    "data-bvid",
-    "data-bv-id",
-    "data-bv",
-    "data-aid",
-    "data-avid",
-    "data-page",
-    "data-p",
-    "data-part",
+    ...THUMBNAIL_IMAGE_URL_ATTRS.slice().reverse(),
+    ...THUMBNAIL_IMAGE_SRCSET_ATTRS,
+    ...VIDEO_URL_DATA_ATTRS,
+    ...BVID_DATA_ATTRS,
+    ...AID_DATA_ATTRS,
+    ...PAGE_DATA_ATTRS,
     "title",
     "alt",
     "aria-label",
@@ -432,7 +410,7 @@
     "data-current",
     "data-active",
     "data-selected"
-  ]);
+  ])]);
 
   const TITLE_SELECTORS = [
     ".title-txt",
@@ -568,7 +546,10 @@
   const WATCH_ACTION_COUNT_TEXT_LIMIT = 18;
   const WATCH_LATER_DELETE_LOCAL_ICON_KEY =
     "bibilili-local-watch-later-delete-icon";
-  const UPLOADER_PROFILE_LINK_SELECTOR = "a[href*='space.bilibili.com']";
+  const SPACE_PROFILE_LINK_SELECTOR = "a[href*='space.bilibili.com']";
+  const ACTION_VISUAL_MEDIA_SELECTOR = "svg, img, picture, canvas";
+  const ACTION_VISUAL_PART_SELECTOR = "svg, path, use, img, picture, canvas";
+  const UPLOADER_PROFILE_LINK_SELECTOR = SPACE_PROFILE_LINK_SELECTOR;
   const UPLOADER_PROFILE_HOME_PATH_PATTERN = /^\/\d+\/?$/u;
   const UPLOADER_META_TEXT_LIMIT = 64;
   /**
@@ -727,7 +708,7 @@
     "button",
     "[role='button']"
   ].join(",");
-  const COMMENT_PROFILE_LINK_SELECTOR = "a[href*='space.bilibili.com']";
+  const COMMENT_PROFILE_LINK_SELECTOR = SPACE_PROFILE_LINK_SELECTOR;
   const COMMENT_ROW_SELECTOR = [
     ".reply-item",
     ".comment-item",
@@ -1085,173 +1066,78 @@
    * named action classes and use title or accessible-name fallbacks only after
    * checking that the candidate belongs to a watch toolbar context.
    */
-  const WATCH_ACTION_DEFINITIONS = Object.freeze([
-    {
-      kind: WatchActionKind.LIKE,
+  const WATCH_TOOLBAR_PREFIXES = [
+    "#arc_toolbar_report",
+    ".video-toolbar",
+    ".video-toolbar-left",
+    ".video-toolbar-left-main"
+  ];
+  const WATCH_ACTION_COUNT_TAIL = [
+    ".video-toolbar-item-text",
+    ".video-toolbar-left-item-text",
+    ".toolbar-left-item-text",
+    "[class*='count']",
+    "span"
+  ];
+
+  function defineWatchAction({ kind, slugs, ops = slugs, titles, labelPattern, activePattern }) {
+    const classNames = slugs.map((slug) => `.video-${slug}`);
+    return {
+      kind,
       selectors: [
-        "#arc_toolbar_report .video-like",
-        ".video-toolbar .video-like",
-        ".video-toolbar-left .video-like",
-        ".video-toolbar-left-main .video-like",
-        ".ops .like",
-        ".video-like",
-        "[class*='video-like']",
-        "[title*='点赞']",
-        "[aria-label*='点赞']",
-        "[title*='Like']",
-        "[aria-label*='Like']",
-        "[title*='like']",
-        "[aria-label*='like']"
+        ...WATCH_TOOLBAR_PREFIXES.flatMap((prefix) => classNames.map((cls) => `${prefix} ${cls}`)),
+        ...ops.map((slug) => `.ops .${slug}`),
+        ...classNames,
+        ...slugs.map((slug) => `[class*='video-${slug}']`),
+        ...titles.flatMap((title) => [`[title*='${title}']`, `[aria-label*='${title}']`])
       ],
       countSelectors: [
-        ".video-like-info",
-        "[class*='like-info']",
-        ".video-toolbar-item-text",
-        ".video-toolbar-left-item-text",
-        ".toolbar-left-item-text",
-        "[class*='count']",
-        "span"
+        ...slugs.map((slug) => `.video-${slug}-info`),
+        ...slugs.map((slug) => `[class*='${slug}-info']`),
+        ...WATCH_ACTION_COUNT_TAIL
       ],
+      labelPattern,
+      activePattern
+    };
+  }
+
+  const WATCH_ACTION_DEFINITIONS = Object.freeze([
+    defineWatchAction({
+      kind: WatchActionKind.LIKE,
+      slugs: ["like"],
+      titles: ["点赞", "Like", "like"],
       labelPattern: /(?:点赞|已点赞|取消点赞|like|liked)/iu,
       activePattern: /(?:\bon\b|\bactive\b|\bis-active\b|\bselected\b|\bliked\b|已点赞)/iu
-    },
-    {
+    }),
+    defineWatchAction({
       kind: WatchActionKind.COIN,
-      selectors: [
-        "#arc_toolbar_report .video-coin",
-        ".video-toolbar .video-coin",
-        ".video-toolbar-left .video-coin",
-        ".video-toolbar-left-main .video-coin",
-        ".ops .coin",
-        ".video-coin",
-        "[class*='video-coin']",
-        "[title*='投币']",
-        "[aria-label*='投币']",
-        "[title*='Coin']",
-        "[aria-label*='Coin']",
-        "[title*='coin']",
-        "[aria-label*='coin']"
-      ],
-      countSelectors: [
-        ".video-coin-info",
-        "[class*='coin-info']",
-        ".video-toolbar-item-text",
-        ".video-toolbar-left-item-text",
-        ".toolbar-left-item-text",
-        "[class*='count']",
-        "span"
-      ],
+      slugs: ["coin"],
+      titles: ["投币", "Coin", "coin"],
       labelPattern: /(?:投币|已投币|coin|coins?)/iu,
       activePattern: /(?:\bon\b|\bactive\b|\bis-active\b|\bselected\b|已投币)/iu
-    },
-    {
+    }),
+    defineWatchAction({
       kind: WatchActionKind.FAVORITE,
-      selectors: [
-        "#arc_toolbar_report .video-fav",
-        "#arc_toolbar_report .video-favorite",
-        ".video-toolbar .video-fav",
-        ".video-toolbar .video-favorite",
-        ".video-toolbar-left .video-fav",
-        ".video-toolbar-left .video-favorite",
-        ".video-toolbar-left-main .video-fav",
-        ".video-toolbar-left-main .video-favorite",
-        ".ops .collect",
-        ".video-fav",
-        ".video-favorite",
-        "[class*='video-fav']",
-        "[class*='video-favorite']",
-        "[title*='收藏']",
-        "[aria-label*='收藏']",
-        "[title*='Favorite']",
-        "[aria-label*='Favorite']",
-        "[title*='Favourite']",
-        "[aria-label*='Favourite']",
-        "[title*='favorite']",
-        "[aria-label*='favorite']"
-      ],
-      countSelectors: [
-        ".video-fav-info",
-        ".video-favorite-info",
-        "[class*='fav-info']",
-        "[class*='favorite-info']",
-        ".video-toolbar-item-text",
-        ".video-toolbar-left-item-text",
-        ".toolbar-left-item-text",
-        "[class*='count']",
-        "span"
-      ],
+      slugs: ["fav", "favorite"],
+      ops: ["collect"],
+      titles: ["收藏", "Favorite", "Favourite", "favorite"],
       labelPattern: /(?:收藏|已收藏|取消收藏|favorite|favourite|favou?rites?|collect(?:ed)?)/iu,
       activePattern: /(?:\bon\b|\bactive\b|\bis-active\b|\bselected\b|\bfavou?rited\b|\bcollected\b|已收藏)/iu
-    },
-    {
+    }),
+    defineWatchAction({
       kind: WatchActionKind.SHARE,
-      selectors: [
-        "#arc_toolbar_report .video-share",
-        ".video-toolbar .video-share",
-        ".video-toolbar-left .video-share",
-        ".video-toolbar-left-main .video-share",
-        ".ops .share",
-        ".video-share",
-        "[class*='video-share']",
-        "[title*='分享']",
-        "[aria-label*='分享']",
-        "[title*='Share']",
-        "[aria-label*='Share']",
-        "[title*='share']",
-        "[aria-label*='share']"
-      ],
-      countSelectors: [
-        ".video-share-info",
-        "[class*='share-info']",
-        ".video-toolbar-item-text",
-        ".video-toolbar-left-item-text",
-        ".toolbar-left-item-text",
-        "[class*='count']",
-        "span"
-      ],
+      slugs: ["share"],
+      titles: ["分享", "Share", "share"],
       labelPattern: /(?:分享|share|shared)/iu,
       activePattern: /$^/u
-    },
-    {
+    }),
+    defineWatchAction({
       kind: WatchActionKind.WATCH_LATER,
-      selectors: [
-        "#arc_toolbar_report .video-watch-later",
-        "#arc_toolbar_report .video-watchlater",
-        ".video-toolbar .video-watch-later",
-        ".video-toolbar .video-watchlater",
-        ".video-toolbar-left .video-watch-later",
-        ".video-toolbar-left .video-watchlater",
-        ".video-toolbar-left-main .video-watch-later",
-        ".video-toolbar-left-main .video-watchlater",
-        ".ops .watch-later",
-        ".ops .watchlater",
-        ".video-watch-later",
-        ".video-watchlater",
-        "[class*='video-watch-later']",
-        "[class*='video-watchlater']",
-        "[title*='稍后']",
-        "[aria-label*='稍后']",
-        "[title*='稍後']",
-        "[aria-label*='稍後']",
-        "[title*='Watch later']",
-        "[aria-label*='Watch later']",
-        "[title*='watch later']",
-        "[aria-label*='watch later']"
-      ],
-      countSelectors: [
-        ".video-watch-later-info",
-        ".video-watchlater-info",
-        "[class*='watch-later-info']",
-        "[class*='watchlater-info']",
-        ".video-toolbar-item-text",
-        ".video-toolbar-left-item-text",
-        ".toolbar-left-item-text",
-        "[class*='count']",
-        "span"
-      ],
+      slugs: ["watch-later", "watchlater"],
+      titles: ["稍后", "稍後", "Watch later", "watch later"],
       labelPattern: /(?:稍后再看|稍後再看|watch\s*later)/iu,
       activePattern: /(?:\bon\b|\bactive\b|\bis-active\b|\bselected\b|已添加|已加入)/iu
-    }
+    })
   ]);
 
   /**
@@ -1453,12 +1339,8 @@
       }
       this.root.lang = language;
       this.root.setAttribute("aria-label", loadingLabel);
-      if (this.title.textContent !== (title || loadingLabel)) {
-        this.title.textContent = title || loadingLabel;
-      }
-      if (this.uploader.textContent !== uploader) {
-        this.uploader.textContent = uploader;
-      }
+      UiControl.setText(this.title, title || loadingLabel);
+      UiControl.setText(this.uploader, uploader);
     }
 
     /**
@@ -1612,7 +1494,7 @@
      */
     confirm(landedUrl) {
       if (!this.active) return;
-      this.targetRouteKey = SourceAdapter.watchRouteKeyForUrl(landedUrl);
+      this.targetRouteKey = BilibiliRoute.watchRouteKeyForUrl(landedUrl);
       const media = this.layout.playerNode?.querySelector(PLAYER_MEDIA_SELECTOR);
       if (media?.readyState >= 2) {
         this.readyMedia = media;
@@ -1939,22 +1821,13 @@
         return false;
       }
 
-      const hadMountedClass =
-        force &&
-        this.document.documentElement.classList.contains(HTML_MOUNTED_CLASS);
-
-      if (hadMountedClass) {
-        this.document.documentElement.classList.toggle(HTML_MOUNTED_CLASS, false);
-      }
-
       if (this.timer) {
         this.stop();
       }
 
       const restoreMountedClass =
         force &&
-        (hadMountedClass ||
-          this.document.documentElement.classList.contains(HTML_MOUNTED_CLASS));
+        this.document.documentElement.classList.contains(HTML_MOUNTED_CLASS);
 
       if (restoreMountedClass) {
         this.document.documentElement.classList.toggle(HTML_MOUNTED_CLASS, false);
@@ -2290,7 +2163,7 @@
         return SourceAdapter.videoPodPartTargetsIn(root, scan);
       }
 
-      const currentIdentity = SourceAdapter.playableIdentityForUrl(
+      const currentIdentity = BilibiliRoute.playableIdentityForUrl(
         window.location.href
       );
 
@@ -2301,7 +2174,7 @@
         return Boolean(
           currentIdentity &&
             targetUrl &&
-            SourceAdapter.playableIdentityForUrl(targetUrl) === currentIdentity
+            BilibiliRoute.playableIdentityForUrl(targetUrl) === currentIdentity
         );
       });
     }
@@ -2358,7 +2231,7 @@
      */
     static currentVideoPodArchiveTarget(root, scan = null) {
       const archives = scan ? scan.archiveTargetsIn(root) : SourceAdapter.videoPodArchiveTargetsIn(root);
-      const currentIdentity = SourceAdapter.playableIdentityForUrl(
+      const currentIdentity = BilibiliRoute.playableIdentityForUrl(
         window.location.href
       );
       const matchingArchive = archives.find((archive) => {
@@ -2367,7 +2240,7 @@
         return Boolean(
           currentIdentity &&
             targetUrl &&
-            SourceAdapter.playableIdentityForUrl(targetUrl) === currentIdentity
+            BilibiliRoute.playableIdentityForUrl(targetUrl) === currentIdentity
         );
       });
 
@@ -2581,7 +2454,7 @@
       }
 
       for (const value of SourceAdapter.dataValues(target, VIDEO_URL_DATA_ATTRS)) {
-        const url = SourceAdapter.normalizedVideoUrl(value);
+        const url = BilibiliRoute.normalizedVideoUrl(value);
 
         if (url) {
           return url;
@@ -2590,7 +2463,7 @@
 
       const bvid = SourceAdapter.firstDataValue(target, BVID_DATA_ATTRS);
       if (bvid) {
-        const url = SourceAdapter.videoUrl({
+        const url = BilibiliRoute.videoUrl({
           bvid,
           page: SourceAdapter.pageFor(target)
         });
@@ -2602,7 +2475,7 @@
 
       const aid = SourceAdapter.firstDataValue(target, AID_DATA_ATTRS);
       if (aid) {
-        const url = SourceAdapter.videoUrl({
+        const url = BilibiliRoute.videoUrl({
           aid,
           page: SourceAdapter.pageFor(target)
         });
@@ -2655,27 +2528,7 @@
     static normalizedUrl(anchor) {
       const rawHref = anchor.getAttribute("href") || anchor.href;
 
-      return SourceAdapter.normalizedVideoUrl(rawHref);
-    }
-
-    /**
-     * Returns the normalized playable URL from raw URL-like text.
-     *
-     * @param {string | null | undefined} rawHref
-     * @returns {string | null}
-     */
-    static normalizedVideoUrl(rawHref) {
       return BilibiliRoute.normalizedVideoUrl(rawHref, window.location.href);
-    }
-
-    /**
-     * Builds a canonical Bilibili archive URL.
-     *
-     * @param {{ bvid?: string, aid?: string, page?: number | null }} params
-     * @returns {string | null}
-     */
-    static videoUrl(params) {
-      return BilibiliRoute.videoUrl(params);
     }
 
     /**
@@ -2690,7 +2543,7 @@
         return null;
       }
 
-      const identity = SourceAdapter.playableIdentityForUrl(window.location.href);
+      const identity = BilibiliRoute.playableIdentityForUrl(window.location.href);
       if (!identity?.startsWith("video:")) {
         return null;
       }
@@ -2762,60 +2615,6 @@
     }
 
     /**
-     * Normalizes Bilibili BV ids from data attributes.
-     *
-     * @param {string | null | undefined} value
-     * @returns {string | null}
-     */
-    static cleanBvid(value) {
-      return BilibiliRoute.cleanBvid(value);
-    }
-
-    /**
-     * Normalizes Bilibili numeric archive ids from data attributes.
-     *
-     * @param {string | null | undefined} value
-     * @returns {string | null}
-     */
-    static cleanAid(value) {
-      return BilibiliRoute.cleanAid(value);
-    }
-
-    /**
-     * Returns true for Bilibili routes that open a playable watch target.
-     *
-     * Note: Bilibili sidebars can include account or profile links with
-     * "video" in their path. Those links are navigation chrome, not video
-     * items for the bottom dock.
-     *
-     * @param {URL} url
-     * @returns {boolean}
-     */
-    static isPlayableUrl(url) {
-      return BilibiliRoute.isPlayableUrl(url, window.location.href);
-    }
-
-    /**
-     * Returns a stable identity for a playable Bilibili URL.
-     *
-     * @param {string | URL} value
-     * @returns {string | null}
-     */
-    static playableIdentityForUrl(value) {
-      return BilibiliRoute.playableIdentityForUrl(value, window.location.href);
-    }
-
-    /**
-     * Returns the Bilibili archive identity needed for video-info cover fetches.
-     *
-     * @param {string | URL} value
-     * @returns {ArchiveVideoIdentity | null}
-     */
-    static archiveIdentityForUrl(value) {
-      return BilibiliRoute.archiveIdentityForUrl(value, window.location.href);
-    }
-
-    /**
      * Returns true when a target points at the current watch route.
      *
      * Note: Bilibili can surface the current video inside recommendation
@@ -2825,10 +2624,10 @@
      * @returns {boolean}
      */
     static isCurrentWatchUrl(targetUrl) {
-      const currentIdentity = SourceAdapter.playableIdentityForUrl(
+      const currentIdentity = BilibiliRoute.playableIdentityForUrl(
         window.location.href
       );
-      const targetIdentity = SourceAdapter.playableIdentityForUrl(targetUrl);
+      const targetIdentity = BilibiliRoute.playableIdentityForUrl(targetUrl);
 
       return Boolean(
         currentIdentity && targetIdentity && currentIdentity === targetIdentity
@@ -2886,17 +2685,7 @@
      * @returns {string | null}
      */
     static currentWatchRouteKey() {
-      return SourceAdapter.watchRouteKeyForUrl(window.location.href);
-    }
-
-    /**
-     * Returns a watch route key that distinguishes archive pages within one BV.
-     *
-     * @param {string | URL} value
-     * @returns {string | null}
-     */
-    static watchRouteKeyForUrl(value) {
-      return BilibiliRoute.watchRouteKeyForUrl(value, window.location.href);
+      return BilibiliRoute.watchRouteKeyForUrl(window.location.href);
     }
 
     /**
@@ -2912,18 +2701,8 @@
      */
     static matchKeyForUrl(sourceKind, value) {
       return sourceKind === SourceKind.WATCH_LATER
-        ? SourceAdapter.playableIdentityForUrl(value)
-        : SourceAdapter.watchRouteKeyForUrl(value);
-    }
-
-    /**
-     * Reads the one-based archive page number from a Bilibili watch URL.
-     *
-     * @param {URL} url
-     * @returns {number}
-     */
-    static videoPageForUrl(url) {
-      return BilibiliRoute.videoPageForUrl(url);
+        ? BilibiliRoute.playableIdentityForUrl(value, window.location.href)
+        : BilibiliRoute.watchRouteKeyForUrl(value, window.location.href);
     }
 
     /**
@@ -2933,7 +2712,7 @@
      * @returns {string}
      */
     static itemKey(item) {
-      const identity = SourceAdapter.playableIdentityForUrl(item.targetUrl);
+      const identity = BilibiliRoute.playableIdentityForUrl(item.targetUrl, window.location.href);
       return `${identity ?? item.targetUrl}\n${item.title}`;
     }
 
@@ -2946,7 +2725,7 @@
      */
     static videoPartItemKey(item) {
       return (
-        SourceAdapter.watchRouteKeyForUrl(item.targetUrl) ??
+        BilibiliRoute.watchRouteKeyForUrl(item.targetUrl, window.location.href) ??
         `${item.targetUrl}\n${item.title}`
       );
     }
@@ -3188,26 +2967,6 @@
     }
 
     /**
-     * Normalizes image URLs from lazy attributes and protocol-relative values.
-     *
-     * @param {string | null | undefined} value
-     * @returns {string | null}
-     */
-    static assetUrl(value) {
-      const raw = value?.trim();
-
-      if (!raw || raw.startsWith("data:")) {
-        return null;
-      }
-
-      try {
-        return new URL(raw, window.location.href).href;
-      } catch (_error) {
-        return null;
-      }
-    }
-
-    /**
      * Normalizes an image URL and upgrades plain HTTP to HTTPS.
      *
      * Note: Bilibili image CDNs can expose HTTP thumbnail URLs on HTTPS watch
@@ -3218,19 +2977,21 @@
      * @returns {string | null}
      */
     static secureAssetUrl(value) {
-      const assetUrl = SourceAdapter.assetUrl(value);
+      const raw = value?.trim();
 
-      if (!assetUrl) {
+      if (!raw || raw.startsWith("data:")) {
         return null;
       }
 
-      const url = new URL(assetUrl);
-
-      if (url.protocol === "http:") {
-        url.protocol = "https:";
+      try {
+        const url = new URL(raw, window.location.href);
+        if (url.protocol === "http:") {
+          url.protocol = "https:";
+        }
+        return url.href;
+      } catch (_error) {
+        return null;
       }
-
-      return url.href;
     }
 
     /**
@@ -3589,7 +3350,7 @@
      * @returns {string | null}
      */
     static targetUrlFor(entry) {
-      const directUrl = SourceAdapter.normalizedVideoUrl(
+      const directUrl = BilibiliRoute.normalizedVideoUrl(
         AccountSourceAdapter.stringValue(entry.redirect_link) ||
           AccountSourceAdapter.stringValue(entry.redirect_url) ||
           AccountSourceAdapter.stringValue(entry.uri) ||
@@ -3606,13 +3367,13 @@
       );
 
       if (bvid) {
-        return SourceAdapter.videoUrl({ bvid, page });
+        return BilibiliRoute.videoUrl({ bvid, page });
       }
 
       const aid = AccountSourceAdapter.archiveAidFor(entry);
 
       if (aid) {
-        return SourceAdapter.videoUrl({ aid: String(aid), page });
+        return BilibiliRoute.videoUrl({ aid: String(aid), page });
       }
 
       const epid = AccountSourceAdapter.numberValue(
@@ -3699,16 +3460,10 @@
      * @returns {string | null}
      */
     static viewCountFor(entry, language) {
-      const viewCount = AccountSourceAdapter.numberValue(
-        entry.stat?.view ?? entry.cnt_info?.play ?? entry.view ?? entry.play
-      );
-
-      if (!viewCount || viewCount <= 0) {
-        return null;
-      }
-
-      return UiStrings.viewCount(
-        AccountSourceAdapter.compactNumber(viewCount, language),
+      return UiStrings.compactViewCount(
+        AccountSourceAdapter.numberValue(
+          entry.stat?.view ?? entry.cnt_info?.play ?? entry.view ?? entry.play
+        ),
         language
       );
     }
@@ -3875,39 +3630,7 @@
      * @returns {string | null}
      */
     static formatDuration(seconds) {
-      if (!seconds || seconds <= 0) {
-        return null;
-      }
-
-      const totalSeconds = Math.floor(seconds);
-      const hours = Math.floor(totalSeconds / 3600);
-      const minutes = Math.floor((totalSeconds % 3600) / 60);
-      const remainder = totalSeconds % 60;
-      const paddedRemainder = String(remainder).padStart(2, "0");
-
-      if (hours > 0) {
-        return `${hours}:${String(minutes).padStart(2, "0")}:${paddedRemainder}`;
-      }
-
-      return `${minutes}:${paddedRemainder}`;
-    }
-
-    /**
-     * Formats large counts without changing the card layout.
-     *
-     * @param {number} value
-     * @param {string} language
-     * @returns {string}
-     */
-    static compactNumber(value, language) {
-      try {
-        return new Intl.NumberFormat(UiStrings.numberLocale(language), {
-          maximumFractionDigits: 1,
-          notation: "compact"
-        }).format(value);
-      } catch (_error) {
-        return String(value);
-      }
+      return UiStrings.formatDuration(seconds);
     }
 
     /**
@@ -4364,8 +4087,7 @@
         }
       } catch (error) {
         if (this.isCurrentRequest(record, controller)) {
-          if (kind === SourceKind.FAVORITES && error.code === -101) this.clearFavoriteAccount();
-          else record.status = AccountSourceStatus.ERROR;
+          this.handleRecordRequestError(kind, record, error);
         }
       } finally {
         if (this.isCurrentRequest(record, controller)) {
@@ -4375,6 +4097,12 @@
           if (record.watchLaterChanges) await this.refreshPendingWatchLaterChanges(record);
         }
       }
+    }
+
+    /** Handles auth expiration or records a retryable error on one account source. */
+    handleRecordRequestError(kind, record, error) {
+      if (kind === SourceKind.FAVORITES && error.code === -101) this.clearFavoriteAccount();
+      else record.status = AccountSourceStatus.ERROR;
     }
 
     /**
@@ -4437,8 +4165,7 @@
         record.status = AccountSourceStatus.READY;
       } catch (error) {
         if (this.isCurrentRequest(record, controller)) {
-          if (kind === SourceKind.FAVORITES && error.code === -101) this.clearFavoriteAccount();
-          else record.status = AccountSourceStatus.ERROR;
+          this.handleRecordRequestError(kind, record, error);
         }
       } finally {
         if (this.isCurrentRequest(record, controller)) {
@@ -4694,7 +4421,7 @@
      * @returns {Promise<{ aid: string, accountId: string, folderId: string, alreadySaved: boolean } | null>}
      */
     async addFavoriteItem(targetUrl, folderId, canAdd, signal) {
-      const identity = SourceAdapter.archiveIdentityForUrl(targetUrl);
+      const identity = BilibiliRoute.archiveIdentityForUrl(targetUrl, window.location.href);
       const directory = this.favoriteFolders;
       if (!identity) throw new Error("Archive identity unavailable");
       if (signal.aborted || !canAdd()) return null;
@@ -4724,14 +4451,18 @@
       if (!current()) return null;
       if (alreadySaved) return { aid, accountId, folderId, alreadySaved: true };
 
-      const body = AccountSourceStore.csrfApiBody();
-      body.set("rid", aid);
-      body.set("type", String(FAVORITE_ARCHIVE_TYPE));
-      body.set("add_media_ids", folderId);
-      body.set("del_media_ids", "");
-      body.set("platform", "web");
-      const result = await AccountSourceStore.postApiPayload(FAVORITE_ADD_URL, body, this.performance);
-      if (!AccountSourceStore.isSuccessfulPayload(result)) throw new Error("Favorite addition failed");
+      await AccountSourceStore.postCsrfMutation(
+        FAVORITE_ADD_URL,
+        {
+          rid: aid,
+          type: String(FAVORITE_ARCHIVE_TYPE),
+          add_media_ids: folderId,
+          del_media_ids: "",
+          platform: "web"
+        },
+        "Favorite addition failed",
+        this.performance
+      );
 
       if (this.favoriteFolders === directory && directory.accountId === accountId) {
         const record = this.favoriteRecords.get(folderId);
@@ -4754,13 +4485,18 @@
      */
     async setFavoriteMembership(aid, folderId, present) {
       const directory = this.favoriteFolders;
-      const body = AccountSourceStore.csrfApiBody();
-      body.set("rid", aid);
-      body.set("type", String(FAVORITE_ARCHIVE_TYPE));
-      body.set("add_media_ids", present ? folderId : "");
-      body.set("del_media_ids", present ? "" : folderId);
-      body.set("platform", "web");
-      const payload = await AccountSourceStore.postApiPayload(FAVORITE_ADD_URL, body, this.performance);
+      const payload = await AccountSourceStore.postCsrfMutation(
+        FAVORITE_ADD_URL,
+        {
+          rid: aid,
+          type: String(FAVORITE_ARCHIVE_TYPE),
+          add_media_ids: present ? folderId : "",
+          del_media_ids: present ? "" : folderId,
+          platform: "web"
+        },
+        null,
+        this.performance
+      );
       if (!AccountSourceStore.isSuccessfulPayload(payload)) {
         throw new Error(typeof payload?.message === "string" && payload.message !== "0"
           ? payload.message : UiStrings.message(UiMessage.OPERATION_HISTORY_FAILED, this.language));
@@ -4837,7 +4573,7 @@
      * @returns {ArchiveVideoIdentity | null}
      */
     static watchLaterAddIdentityForUrl(targetUrl) {
-      const identity = SourceAdapter.archiveIdentityForUrl(targetUrl);
+      const identity = BilibiliRoute.archiveIdentityForUrl(targetUrl, window.location.href);
 
       if (identity?.queryName === "aid" || identity?.queryName === "bvid") {
         return identity;
@@ -4883,6 +4619,24 @@
     }
 
     /**
+     * Posts a CSRF-authenticated form mutation and optionally rejects failures.
+     * @param {string} url
+     * @param {Record<string, string>} fields
+     * @param {string | null} errorMessage
+     * @param {RuntimePerformance | null} [recorder]
+     * @returns {Promise<object>}
+     */
+    static async postCsrfMutation(url, fields, errorMessage, recorder = null) {
+      const body = AccountSourceStore.csrfApiBody();
+      for (const [key, value] of Object.entries(fields)) body.set(key, value);
+      const payload = await AccountSourceStore.postApiPayload(url, body, recorder);
+      if (errorMessage && !AccountSourceStore.isSuccessfulPayload(payload)) {
+        throw new Error(errorMessage);
+      }
+      return payload;
+    }
+
+    /**
      * Adds one archive to the current account's watch-later list.
      *
      * Note: Bilibili's to-view add endpoint accepts a BV id or archive id plus
@@ -4893,17 +4647,12 @@
      * @param {RuntimePerformance | null} [recorder] Optional runtime measurements.
      */
     static async addWatchLaterApiItem(identity, recorder = null) {
-      const body = AccountSourceStore.csrfApiBody();
-      body.set(identity.queryName, identity.queryValue);
-
-      const payload = await AccountSourceStore.postApiPayload(
+      await AccountSourceStore.postCsrfMutation(
         WATCH_LATER_ADD_URL,
-        body, recorder
+        { [identity.queryName]: identity.queryValue },
+        "Watch-later addition failed",
+        recorder
       );
-
-      if (!AccountSourceStore.isSuccessfulPayload(payload)) {
-        throw new Error("Watch-later addition failed");
-      }
     }
 
     /**
@@ -4917,17 +4666,12 @@
      * @param {RuntimePerformance | null} [recorder] Optional runtime measurements.
      */
     static async deleteWatchLaterApiItem(aid, recorder = null) {
-      const body = AccountSourceStore.csrfApiBody();
-      body.set("aid", aid);
-
-      const payload = await AccountSourceStore.postApiPayload(
+      await AccountSourceStore.postCsrfMutation(
         WATCH_LATER_DELETE_URL,
-        body, recorder
+        { aid },
+        "Watch-later deletion failed",
+        recorder
       );
-
-      if (!AccountSourceStore.isSuccessfulPayload(payload)) {
-        throw new Error("Watch-later deletion failed");
-      }
     }
 
     /**
@@ -5002,7 +4746,7 @@
         if (!response.ok) {
           throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
         }
-        const payload = AccountSourceStore.parseApiPayload(await response.text());
+        const payload = JSON.parse(await response.text());
         recorder?.endRequest(sample, !AccountSourceStore.isSuccessfulPayload(payload));
         return payload;
       } catch (error) {
@@ -5045,16 +4789,6 @@
       const text = typeof aid === "string" ? aid.trim() : "";
 
       return /^\d+$/u.test(text) ? text : null;
-    }
-
-    /**
-     * Parses one JSON API response.
-     *
-     * @param {string} text
-     * @returns {object}
-     */
-    static parseApiPayload(text) {
-      return JSON.parse(text);
     }
 
     /**
@@ -5172,7 +4906,7 @@
     previewIdentityForItem(item) {
       return SourceAdapter.usableThumbnailUrl(item.thumbnailUrl)
         ? null
-        : SourceAdapter.archiveIdentityForUrl(item.targetUrl);
+        : BilibiliRoute.archiveIdentityForUrl(item.targetUrl, window.location.href);
     }
 
     /**
@@ -5618,24 +5352,34 @@
     }
 
     /**
+     * Queries likely current-video metadata roots outside extension UI and uploader context.
+     * @param {string[]} selectors
+     * @param {string} rootSelector
+     * @param {((element: Element) => boolean) | null} [extraFilter]
+     * @returns {Element[]}
+     */
+    moduleCandidates(selectors, rootSelector, extraFilter = null) {
+      const candidates = [];
+      for (const selector of selectors) {
+        candidates.push(...DomProbe.queryAll(this.document, selector));
+      }
+      return DomProbe.unique(candidates).filter(
+        (element) =>
+          !DomProbe.isOwned(element) &&
+          !element.closest(UPLOADER_CONTEXT_SELECTOR) &&
+          (!extraFilter || extraFilter(element)) &&
+          (element.closest(rootSelector) ||
+            !element.closest(SOURCE_BOUNDARY_SELECTOR))
+      );
+    }
+
+    /**
      * Returns likely current-video description elements.
      *
      * @returns {Element[]}
      */
     videoDescriptionCandidates() {
-      const candidates = [];
-
-      for (const selector of VIDEO_DESCRIPTION_SELECTORS) {
-        candidates.push(...DomProbe.queryAll(this.document, selector));
-      }
-
-      return DomProbe.unique(candidates).filter(
-        (element) =>
-          !DomProbe.isOwned(element) &&
-          !element.closest(UPLOADER_CONTEXT_SELECTOR) &&
-          (element.closest(VIDEO_DESCRIPTION_ROOT_SELECTOR) ||
-            !element.closest(SOURCE_BOUNDARY_SELECTOR))
-      );
+      return this.moduleCandidates(VIDEO_DESCRIPTION_SELECTORS, VIDEO_DESCRIPTION_ROOT_SELECTOR);
     }
 
     /**
@@ -5727,19 +5471,10 @@
      * @returns {Element[]}
      */
     videoTagsCandidates() {
-      const candidates = [];
-
-      for (const selector of VIDEO_TAGS_SELECTORS) {
-        candidates.push(...DomProbe.queryAll(this.document, selector));
-      }
-
-      return DomProbe.unique(candidates).filter(
-        (element) =>
-          !DomProbe.isOwned(element) &&
-          !element.closest(UPLOADER_CONTEXT_SELECTOR) &&
-          Boolean(element.querySelector(VIDEO_TAG_LINK_SELECTOR)) &&
-          (element.closest(VIDEO_TAGS_ROOT_SELECTOR) ||
-            !element.closest(SOURCE_BOUNDARY_SELECTOR))
+      return this.moduleCandidates(
+        VIDEO_TAGS_SELECTORS,
+        VIDEO_TAGS_ROOT_SELECTOR,
+        (element) => Boolean(element.querySelector(VIDEO_TAG_LINK_SELECTOR))
       );
     }
 
@@ -5773,7 +5508,7 @@
      * @returns {string | null}
      */
     static cleanVideoTagText(value) {
-      const text = (value ?? "").replace(/\s+/g, " ").trim();
+      const text = SourceAdapter.cleanMetadata(value);
 
       return text && !VIDEO_DESCRIPTION_CONTROL_TEXT_PATTERN.test(text)
         ? text
@@ -5850,19 +5585,7 @@
      * @returns {Element[]}
      */
     publishDateCandidates() {
-      const candidates = [];
-
-      for (const selector of VIDEO_PUBLISH_DATE_SELECTORS) {
-        candidates.push(...DomProbe.queryAll(this.document, selector));
-      }
-
-      return DomProbe.unique(candidates).filter(
-        (element) =>
-          !DomProbe.isOwned(element) &&
-          !element.closest(UPLOADER_CONTEXT_SELECTOR) &&
-          (element.closest(VIDEO_PUBLISH_DATE_ROOT_SELECTOR) ||
-            !element.closest(SOURCE_BOUNDARY_SELECTOR))
-      );
+      return this.moduleCandidates(VIDEO_PUBLISH_DATE_SELECTORS, VIDEO_PUBLISH_DATE_ROOT_SELECTOR);
     }
 
     /**
@@ -6062,7 +5785,7 @@
      * @returns {string | null}
      */
     static cleanUploaderName(value) {
-      const name = (value ?? "").replace(/\s+/g, " ").trim();
+      const name = SourceAdapter.cleanMetadata(value);
 
       if (!name || RegionDiscovery.isUploaderControlText(name)) {
         return null;
@@ -6079,7 +5802,7 @@
      * @returns {string | null}
      */
     static cleanUploaderMetaText(value, name) {
-      const text = (value ?? "").replace(/\s+/g, " ").trim();
+      const text = SourceAdapter.cleanMetadata(value);
 
       if (
         !text ||
@@ -6207,7 +5930,7 @@
         return {
           kind: definition.kind,
           trigger,
-          visualSource: this.watchActionVisualSource(trigger),
+          visualSource: trigger,
           countSelectors: definition.countSelectors,
           countText: this.watchActionCountText(trigger, definition),
           labelPattern: definition.labelPattern,
@@ -6216,29 +5939,6 @@
       }
 
       return null;
-    }
-
-    /**
-     * Returns true when an element exposes cloneable icon-like visual content.
-     *
-     * @param {Element} element
-     * @returns {boolean}
-     */
-    static hasIconVisual(element) {
-      return (
-        element.matches("svg, path, use, img, picture, canvas") ||
-        Boolean(element.querySelector("svg, path, use, img, picture, canvas"))
-      );
-    }
-
-    /**
-     * Returns the native visual source for an action trigger.
-     *
-     * @param {Element} trigger
-     * @returns {Element | null}
-     */
-    watchActionVisualSource(trigger) {
-      return trigger;
     }
 
     /**
@@ -6357,7 +6057,7 @@
      * @returns {string | null}
      */
     static cleanWatchActionCountText(value, definition) {
-      const text = (value ?? "").replace(/\s+/g, " ").trim();
+      const text = SourceAdapter.cleanMetadata(value);
 
       if (!text) {
         return null;
@@ -6976,7 +6676,7 @@
      * @returns {string}
      */
     static normalize(text) {
-      return String(text ?? "").normalize("NFKC").toLowerCase();
+      return UiStrings.normalizeSearch(text);
     }
 
     /**
@@ -7018,26 +6718,6 @@
       if (terms.length === 0) return true;
       const fields = ListSearch.fields(item);
       return terms.every((term) => fields.some((field) => field.includes(term)));
-    }
-
-    /**
-     * @param {VideoItem} item
-     * @param {string} query
-     * @returns {boolean}
-     */
-    static matches(item, query) {
-      return ListSearch.matchesTerms(item, ListSearch.terms(query));
-    }
-
-    /**
-     * @param {VideoItem[]} items
-     * @param {string} query
-     * @returns {VideoItem[]}
-     */
-    static filter(items, query) {
-      const terms = ListSearch.terms(query);
-      if (terms.length === 0) return items;
-      return items.filter((item) => ListSearch.matchesTerms(item, terms));
     }
   }
 
@@ -7701,20 +7381,12 @@
 
     /** Stops observers and removes owned grid nodes. */
     stop() {
-      this.close();
+      this.reset();
       this.resizeObserver?.disconnect();
       this.resizeObserver = null;
       this.document.removeEventListener?.("pointerup", this.pointerEndHandler, true);
       this.document.removeEventListener?.("pointercancel", this.pointerEndHandler, true);
       this.document.removeEventListener?.("visibilitychange", this.visibilityHandler);
-      this.rowsByKey.clear();
-      this.cards.clear();
-      this.canvas.replaceChildren();
-      this.data = null;
-      this.entries = [];
-      this.entryIndexByKey.clear();
-      this.layout = null;
-      this.rows = [];
     }
 
     /** Coalesces scroll, focus, and resize work into one animation frame. */
@@ -8015,12 +7687,12 @@
         }
         const heading = node.firstElementChild;
         const label = heading.querySelector(".bibilili-browse-date-label");
-        if (label.textContent !== row.section.label) label.textContent = row.section.label;
+        UiControl.setText(label, row.section.label);
         const countText = new Intl.NumberFormat(
           UiStrings.numberLocale(this.data.language)
         ).format(row.section.items.length);
         const count = heading.querySelector(".bibilili-browse-date-count");
-        if (count.textContent !== countText) count.textContent = countText;
+        UiControl.setText(count, countText);
         return node;
       }
 
@@ -8073,11 +7745,11 @@
             : state === BrowseEmptyState.SITE_HOME_EMPTY
               ? UiMessage.BROWSE_SITE_HOME_EMPTY_HINT
               : UiMessage.BROWSE_SEARCH_EMPTY_HINT;
-        BrowsePanel.setText(
+        UiControl.setText(
           empty.querySelector(".bibilili-browse-empty-title"),
           UiStrings.message(titleMessage, language)
         );
-        BrowsePanel.setText(
+        UiControl.setText(
           empty.querySelector(".bibilili-browse-empty-hint"),
           UiStrings.message(hintMessage, language)
         );
@@ -8167,10 +7839,11 @@
       let tail = node.firstElementChild;
 
       if (!tail) {
-        tail = this.document.createElement("button");
-        tail.type = "button";
-        tail.className = SOURCE_TAIL_CLASS + " bibilili-browse-tail";
-        tail.addEventListener("click", () => this.activateTail());
+        tail = UiControl.button(
+          this.document,
+          SOURCE_TAIL_CLASS + " bibilili-browse-tail",
+          () => this.activateTail()
+        );
         node.append(tail);
       }
 
@@ -8188,7 +7861,7 @@
           label.className = "bibilili-browse-tail-label";
           tail.replaceChildren(LoadingView.create(this.document, { content: [label], inline: true }));
         }
-        BrowsePanel.setText(
+        UiControl.setText(
           label,
           UiStrings.message(UiMessage.SOURCE_MORE_LOADING_LABEL, this.data.language)
         );
@@ -8204,7 +7877,7 @@
           home ? UiMessage.BROWSE_SITE_HOME_BLOCKED : UiMessage.BROWSE_SITE_BLOCKED,
           this.data.language
         );
-        if (tail.textContent !== blocked) tail.textContent = blocked;
+        UiControl.setText(tail, blocked);
         UiControl.setLabel(tail, blocked);
         return;
       }
@@ -8215,7 +7888,7 @@
       const sourceName = home
         ? UiStrings.message(UiMessage.BROWSE_SITE_HOME_LABEL, this.data.language)
         : UiStrings.sourceLabel(source.kind, this.data.language);
-      if (tail.textContent !== label) tail.textContent = label;
+      UiControl.setText(tail, label);
       UiControl.setLabel(tail, UiStrings.message(
         UiMessage.SOURCE_MORE_BUTTON_LABEL,
         this.data.language,
@@ -8617,7 +8290,7 @@
 
       const active = view.value !== view.resetValue;
       this.root.dataset.active = String(active);
-      BrowsePanel.setText(this.triggerLabel, active ? view.valueLabel : view.label);
+      UiControl.setText(this.triggerLabel, active ? view.valueLabel : view.label);
       UiControl.setLabel(
         this.trigger,
         active
@@ -8689,7 +8362,7 @@
       if (lostFocus) (this.hasLookup ? this.lookupInput : this.trigger).focus?.({ preventScroll: true });
 
       this.emptyNote.hidden = !(needle && shown.length <= 1);
-      BrowsePanel.setText(this.emptyNote, view.emptyLabel ?? "");
+      UiControl.setText(this.emptyNote, view.emptyLabel ?? "");
     }
 
     /**
@@ -8728,8 +8401,8 @@
       button.dataset.reset = String(reset);
       const disabled = option.disabled && !checked;
       if (button.disabled !== disabled) button.disabled = disabled;
-      BrowsePanel.setText(button.querySelector(".bibilili-browse-option-label"), option.label);
-      BrowsePanel.setText(button.querySelector(".bibilili-browse-option-count"), count);
+      UiControl.setText(button.querySelector(".bibilili-browse-option-label"), option.label);
+      UiControl.setText(button.querySelector(".bibilili-browse-option-count"), count);
       const width = Math.round(share * 1000) / 10 + "%";
       const fill = button.querySelector(".bibilili-browse-option-meter-fill");
       if (fill.style.width !== width) fill.style.width = width;
@@ -9005,11 +8678,11 @@
           const count = status.get(value) ?? 0;
           button.setAttribute("aria-pressed", String(pressed));
           button.disabled = !pressed && count === 0;
-          BrowsePanel.setText(
+          UiControl.setText(
             button.querySelector(".bibilili-browse-chip-label"),
             message(BROWSE_STATUS_MESSAGES[value])
           );
-          BrowsePanel.setText(
+          UiControl.setText(
             button.querySelector(".bibilili-browse-chip-count"),
             format.format(count)
           );
@@ -9186,6 +8859,19 @@
       return this.record;
     }
 
+    resetFor(mode, query) {
+      this.cancel();
+      this.searchId += 1;
+      this.query = query;
+      this.mode = mode;
+      this.items = [];
+      this.page = 0;
+      this.pageCount = 0;
+      this.hasMore = false;
+      this.blocked = false;
+      this.status = AccountSourceStatus.READY;
+    }
+
     /**
      * Replaces the search. An empty query returns to idle.
      *
@@ -9193,16 +8879,8 @@
      * @returns {Promise<void>}
      */
     search(query) {
-      this.cancel();
-      this.searchId += 1;
-      this.query = String(query ?? "").trim();
-      this.mode = this.query ? SiteMode.SEARCH : SiteMode.IDLE;
-      this.items = [];
-      this.page = 0;
-      this.pageCount = 0;
-      this.hasMore = false;
-      this.blocked = false;
-      this.status = AccountSourceStatus.READY;
+      const trimmed = String(query ?? "").trim();
+      this.resetFor(trimmed ? SiteMode.SEARCH : SiteMode.IDLE, trimmed);
       if (this.query) return this.load(1);
       this.changed();
       return Promise.resolve();
@@ -9214,16 +8892,7 @@
      * @returns {Promise<void>}
      */
     home() {
-      this.cancel();
-      this.searchId += 1;
-      this.query = "";
-      this.mode = SiteMode.HOME;
-      this.items = [];
-      this.page = 0;
-      this.pageCount = 0;
-      this.hasMore = false;
-      this.blocked = false;
-      this.status = AccountSourceStatus.READY;
+      this.resetFor(SiteMode.HOME, "");
       return this.load(1);
     }
 
@@ -9356,17 +9025,19 @@
    * shell owns placement, search, the virtual card grid, dismissal, focus
    * containment, and focus return.
    */
-  class BrowsePanel {
+  class BrowsePanel extends ModalSheet {
     /**
      * @param {Document} document
      * @param {HTMLElement} root Layout root that hosts the scrim and sheet.
      * @param {BrowsePanelOptions} [options]
      */
     constructor(document, root, options = {}) {
-      this.document = document;
-      this.root = root;
-      this.onClose = options.onClose ?? null;
-      this.onFocusFallback = options.onFocusFallback ?? null;
+      super(document, root, {
+        id: BROWSE_PANEL_ID,
+        focusableSelector: ".bibilili-card-link, .bibilili-card-watch-later-button, button, input, select",
+        onClose: options.onClose,
+        onFocusFallback: options.onFocusFallback
+      });
       /** @type {SiteSearchSession | null} Present when site scope is available. */
       this.site = options.site
         ? new SiteSearchSession(options.site, () => this.language, () => this.handleSiteChange())
@@ -9394,8 +9065,6 @@
       this.scanDebounceMs = Number.isFinite(options.scanDebounceMs)
         ? Math.max(0, options.scanDebounceMs)
         : BROWSE_SCAN_DEBOUNCE_MS;
-      this.anchor = null;
-      this.isOpen = false;
       this.language = DEFAULT_UI_LANGUAGE;
       this.source = null;
       this.sourceKey = null;
@@ -9407,36 +9076,16 @@
       this.facets = null;
       this.headerCount = 0;
       this.filteredCount = 0;
-      this.visibleDate = null;
       /** @type {{phase: "scanning" | "error", scanned: number} | null} */
       this.scanState = null;
       this.scanGeneration = 0;
       this.scanTimer = null;
       this.scanWaiters = new Set();
       this.sourceRevision = 0;
-      /** Persistent search field; Escape clears it before closing the sheet. */
-      this.searchInput = null;
-
-      this.scrim = document.createElement("div");
-      this.scrim.className = "bibilili-browse-scrim";
-      this.scrim.dataset.open = "false";
-      this.scrim.setAttribute("aria-hidden", "true");
-      this.scrim.addEventListener("click", () => this.close(false));
-
-      this.panel = document.createElement("section");
-      this.panel.id = BROWSE_PANEL_ID;
-      this.panel.className = "bibilili-browse-panel";
-      this.panel.dataset.open = "false";
-      this.panel.tabIndex = -1;
-      this.panel.setAttribute("role", "dialog");
-      this.panel.setAttribute("aria-modal", "true");
-      this.panel.setAttribute("aria-hidden", "true");
-      this.panel.setAttribute("inert", "");
 
       const titleId = BROWSE_PANEL_ID + "-title";
-      this.title = document.createElement("h2");
+      this.title = UiControl.el(document, "h2", "bibilili-browse-title");
       this.title.id = titleId;
-      this.title.className = "bibilili-browse-title";
       this.dateLabel = document.createElement("span");
       this.dateLabel.className = "bibilili-browse-current-date";
       this.dateLabel.hidden = true;
@@ -9548,35 +9197,12 @@
       });
       this.body.append(this.grid.root);
 
-      this.panel.setAttribute("aria-labelledby", titleId);
-      this.panel.append(header, this.searchRow, this.scanRow, this.body);
-      this.panel.addEventListener("keydown", (event) => this.handleKeydown(event));
-      this.panel.addEventListener("keyup", (event) => event.stopPropagation());
       this.panel.addEventListener(
         "pointerdown",
         (event) => this.filterBar.handlePointerDown(event),
         true
       );
-      root.append(this.scrim, this.panel);
-    }
-
-    /**
-     * @param {HTMLElement} element
-     * @param {string} text
-     */
-    static setText(element, text) {
-      if (element.textContent !== text) element.textContent = text;
-    }
-
-    /**
-     * @param {VideoListSource | null} source
-     * @returns {string | null}
-     */
-    static sourceKey(source) {
-      if (!source) return null;
-      return source.kind === SourceKind.FAVORITES && source.folderId
-        ? source.kind + ":" + source.folderId
-        : source.kind;
+      this.mountSheet(header, this.searchRow, this.scanRow, this.body);
     }
 
     /**
@@ -9592,7 +9218,6 @@
      */
     open(content) {
       const { anchor = null, title, count, language, scope = null } = content;
-      if (anchor) this.anchor = anchor;
       if (scope && this.site && BROWSE_SCOPE_ORDER.includes(scope) && scope !== this.scope) {
         this.scope = scope;
         this.searchInput.value = scope === BrowseScope.SITE ? this.siteText : this.query;
@@ -9603,13 +9228,7 @@
         language,
         source: Object.hasOwn(content, "source") ? content.source : this.source
       });
-      if (!this.isOpen) {
-        this.isOpen = true;
-        this.panel.dataset.open = "true";
-        this.scrim.dataset.open = "true";
-        this.panel.removeAttribute("inert");
-        this.panel.setAttribute("aria-hidden", "false");
-      }
+      this.openSheet(anchor);
       this.grid.open();
       this.focusInitial();
       if (this.scope === BrowseScope.SOURCE && this.hasCriteria() && this.canScan()) {
@@ -9641,7 +9260,7 @@
      */
     setContent({ title, count, language, source = null }) {
       this.language = UiStrings.normalizeLanguage(language ?? this.language);
-      const sourceKey = BrowsePanel.sourceKey(source);
+      const sourceKey = LayoutRoot.sourceKey(source);
       const sourceChanged = sourceKey !== this.sourceKey;
 
       if (sourceChanged) {
@@ -9682,7 +9301,7 @@
       this.panel.dataset.scope = this.scope;
       const siteHome = this.site?.mode === SiteMode.HOME;
       const siteQuery = this.site?.query ?? "";
-      BrowsePanel.setText(this.title, site
+      UiControl.setText(this.title, site
         ? siteHome
           ? message(UiMessage.BROWSE_SITE_TITLE, [message(UiMessage.BROWSE_SITE_HOME_LABEL)])
           : siteQuery
@@ -9700,7 +9319,7 @@
         const checked = scope === this.scope;
         button.setAttribute("aria-checked", String(checked));
         button.tabIndex = checked ? 0 : -1;
-        BrowsePanel.setText(button, scope === BrowseScope.SITE
+        UiControl.setText(button, scope === BrowseScope.SITE
           ? message(UiMessage.BROWSE_SITE_SCOPE_LABEL)
           : this.source ? UiStrings.sourceLabel(this.source.kind, this.language) : this.sourceTitle);
         if (scope === BrowseScope.SOURCE) button.title = this.sourceTitle;
@@ -9854,7 +9473,7 @@
               format.format(this.site.items.length)
             ])
           : "";
-        BrowsePanel.setText(this.count, text);
+        UiControl.setText(this.count, text);
         if (this.count.hidden !== !text) this.count.hidden = !text;
         return;
       }
@@ -9868,7 +9487,7 @@
         this.language,
         [label]
       );
-      if (this.count.textContent !== text) this.count.textContent = text;
+      UiControl.setText(this.count, text);
       if (this.count.hidden) this.count.hidden = false;
     }
 
@@ -9877,8 +9496,7 @@
      */
     setVisibleDate(label) {
       const text = label ?? "";
-      this.visibleDate = label;
-      if (this.dateLabel.textContent !== text) this.dateLabel.textContent = text;
+      UiControl.setText(this.dateLabel, text);
       if (this.dateLabel.hidden !== !label) this.dateLabel.hidden = !label;
     }
 
@@ -10014,13 +9632,7 @@
         }
         const status = source.pagination?.status ?? AccountSourceStatus.READY;
         if (status === AccountSourceStatus.LOADING) {
-          const revision = this.sourceRevision;
-          const updated = await this.waitForSourceUpdate(revision);
-          if (generation !== this.scanGeneration) return;
-          if (!updated) {
-            this.finishScanError(generation);
-            return;
-          }
+          if (!await this.waitForSourceLoad(generation)) return;
           continue;
         }
 
@@ -10048,16 +9660,22 @@
           this.finishScan(generation);
           return;
         }
-        if (nextStatus === AccountSourceStatus.LOADING) {
-          const revision = this.sourceRevision;
-          const updated = await this.waitForSourceUpdate(revision);
-          if (generation !== this.scanGeneration) return;
-          if (!updated) {
-            this.finishScanError(generation);
-            return;
-          }
+        if (nextStatus === AccountSourceStatus.LOADING &&
+            !await this.waitForSourceLoad(generation)) {
+          return;
         }
       }
+    }
+
+    /** Waits for a loading source revision and terminates the scan on timeout. */
+    async waitForSourceLoad(generation) {
+      const updated = await this.waitForSourceUpdate(this.sourceRevision);
+      if (generation !== this.scanGeneration) return false;
+      if (!updated) {
+        this.finishScanError(generation);
+        return false;
+      }
+      return true;
     }
 
     /**
@@ -10137,8 +9755,7 @@
     /** Wakes a scan waiting for the next source update. */
     notifySourceUpdated() {
       this.sourceRevision += 1;
-      for (const waiter of [...this.scanWaiters]) waiter(true);
-      this.scanWaiters.clear();
+      this.resolveScanWaiters(true);
     }
 
     /**
@@ -10149,35 +9766,12 @@
       this.scanWaiters.clear();
     }
 
-    /** Moves focus to the search field. */
-    focusInitial() {
-      this.searchInput?.focus?.({ preventScroll: true });
-    }
-
     /** Focuses the search field and selects its current query. */
     focusSearch() {
       const input = this.searchInput;
       if (!input) return;
       input.focus?.({ preventScroll: true });
       input.select?.();
-    }
-
-    /** @returns {HTMLElement[]} Controls currently available inside the sheet. */
-    focusableControls() {
-      return [...this.panel.querySelectorAll(
-        ".bibilili-card-link, .bibilili-card-watch-later-button, button, input, select"
-      )].filter((control) => !control.disabled && !this.isHiddenWithin(control));
-    }
-
-    /**
-     * @param {HTMLElement} control
-     * @returns {boolean} The control or an ancestor inside the sheet is hidden.
-     */
-    isHiddenWithin(control) {
-      for (let node = control; node && node !== this.panel; node = node.parentElement) {
-        if (node.hidden) return true;
-      }
-      return false;
     }
 
     /**
@@ -10209,35 +9803,12 @@
       }
 
       if (event.key === "Escape" && !event.isComposing) {
-        event.preventDefault();
-        if (this.clearSearch()) return;
-        this.close(true);
+        this.handleEscapeOrTab(event);
         return;
       }
 
       if (this.grid.handleKeydown(event)) return;
-      if (event.key !== "Tab") return;
-
-      const controls = this.focusableControls();
-      if (controls.length === 0) {
-        event.preventDefault();
-        this.panel.focus({ preventScroll: true });
-        return;
-      }
-
-      const first = controls[0];
-      const last = controls[controls.length - 1];
-      const active = this.document.activeElement;
-      const inside = this.panel.contains(active);
-
-      if (event.shiftKey && (active === first || !inside)) {
-        event.preventDefault();
-        if (active === first && this.grid.focusEdge(true)) return;
-        last.focus({ preventScroll: true });
-      } else if (!event.shiftKey && (active === last || !inside)) {
-        event.preventDefault();
-        first.focus({ preventScroll: true });
-      }
+      this.handleEscapeOrTab(event, () => this.grid.focusEdge(true));
     }
 
     /**
@@ -10249,28 +9820,8 @@
       this.rememberPosition();
       this.stopScan();
       this.filterBar.closeMenus();
-      this.isOpen = false;
       this.grid.close();
-      this.panel.dataset.open = "false";
-      this.scrim.dataset.open = "false";
-      this.panel.setAttribute("aria-hidden", "true");
-      this.panel.setAttribute("inert", "");
-      const anchor = this.anchor;
-      this.anchor = null;
-      this.onClose?.();
-
-      if (restoreFocus) {
-        if (anchor?.isConnected && !anchor.disabled && !anchor.hidden) {
-          anchor.focus({ preventScroll: true });
-        } else {
-          this.onFocusFallback?.();
-          if (this.panel.contains(this.document.activeElement)) {
-            this.document.activeElement.blur?.();
-          }
-        }
-      } else if (this.panel.contains(this.document.activeElement)) {
-        this.document.activeElement.blur?.();
-      }
+      this.closeSheet(restoreFocus);
     }
 
     /**
@@ -10383,8 +9934,7 @@
       this.grid.stop();
       this.close(false);
       this.document.removeEventListener?.("visibilitychange", this.visibilityHandler);
-      this.scrim.remove();
-      this.panel.remove();
+      this.destroySheet();
     }
   }
 
@@ -10641,9 +10191,7 @@
      */
     resetPageSession() {
       this.morePanel?.close(true);
-      this.favoritesView?.panel.close();
-      this.cachePopupView?.close();
-      this.closeSharePopover();
+      this.closeExtensionPopups("settings");
       this.browsePanel?.resetSession();
       this.cachePanel?.close(false);
       this.rememberFavoriteRailPosition();
@@ -10714,10 +10262,10 @@
       this.stopRailWindow();
       LayoutRoot.clearNativeOverlayLift(this.document);
       this.endCommentPaneResize();
-      this.unmarkSourceRoots();
-      this.restoreNode(this.playerNode);
+      this.sourceRootMarker.unmark();
+      this.movedPageNodes.restore(this.playerNode, this.root);
       this.restoreVideoDescriptionNode();
-      this.restoreNode(this.commentNode);
+      this.movedPageNodes.restore(this.commentNode, this.root);
 
       if (this.root?.isConnected) {
         this.root.remove();
@@ -10909,11 +10457,11 @@
       }
 
       if (this.playerNode && this.playerNode !== player) {
-        this.restoreNode(this.playerNode);
+        this.movedPageNodes.restore(this.playerNode, this.root);
       }
 
       this.playerNode = player;
-      this.movePageNode(player, this.playerPane, "player");
+      this.movedPageNodes.move(player, this.playerPane, "player");
     }
 
     /**
@@ -11019,7 +10567,7 @@
         return;
       }
 
-      LayoutRoot.setStableText(
+      UiControl.setText(
         this.videoHeaderTitle,
         this.currentTitle ?? ""
       );
@@ -11044,7 +10592,7 @@
           this.videoHeaderAuthor,
           UiStrings.uploaderLabel(uploader.name, this.language)
         );
-        LayoutRoot.setStableText(this.videoHeaderName, uploader.name);
+        UiControl.setText(this.videoHeaderName, uploader.name);
 
         if (uploader.avatarUrl) {
           this.videoHeaderAvatar.hidden = false;
@@ -11063,7 +10611,7 @@
         this.videoHeaderAuthor.hidden = true;
       }
 
-      LayoutRoot.setStableText(
+      UiControl.setText(
         this.videoHeaderDate,
         this.currentPublishedAt ?? ""
       );
@@ -11076,50 +10624,18 @@
     }
 
     /**
-     * Writes element text only when the value changed.
-     *
-     * Reconciliation renders on every pass; replacing unchanged text nodes
-     * would destroy DOM selections anchored inside them.
-     *
-     * @param {Element | null} element
-     * @param {string} text
-     */
-    static setStableText(element, text) {
-      if (!element || element.textContent === text) {
-        return;
-      }
-
-      element.textContent = text;
-    }
-
-    /**
      * Creates the expand-arrows icon for the fit video action.
      *
      * @param {Document} document
      * @returns {SVGElement}
      */
     static fitVideoActionIcon(document) {
-      const namespace = "http://www.w3.org/2000/svg";
-      const icon = document.createElementNS(namespace, "svg");
-      icon.setAttribute("viewBox", "0 0 16 16");
-      icon.setAttribute("width", "14");
-      icon.setAttribute("height", "14");
-      icon.setAttribute("aria-hidden", "true");
-
-      const path = document.createElementNS(namespace, "path");
-      path.setAttribute(
-        "d",
+      return UiControl.svgIcon(
+        document,
         "M2.5 2.5v11M13.5 2.5v11M6 8H3.9m0 0 1.6-1.6M3.9 8l1.6 1.6" +
-          "M10 8h2.1m0 0-1.6-1.6M12.1 8l-1.6 1.6"
+          "M10 8h2.1m0 0-1.6-1.6M12.1 8l-1.6 1.6",
+        { viewBox: "0 0 16 16", size: 14, strokeWidth: 1.4, className: "" }
       );
-      path.setAttribute("fill", "none");
-      path.setAttribute("stroke", "currentColor");
-      path.setAttribute("stroke-width", "1.4");
-      path.setAttribute("stroke-linecap", "round");
-      path.setAttribute("stroke-linejoin", "round");
-      icon.append(path);
-
-      return icon;
     }
 
     /**
@@ -11176,7 +10692,7 @@
 
     /** Applies the localized status text to the comment loading surface. */
     updateCommentLoadingLabel() {
-      LayoutRoot.setStableText(
+      UiControl.setText(
         this.commentLoadingLabel,
         UiStrings.message(UiMessage.COMMENT_LOADING_LABEL, this.language)
       );
@@ -11215,7 +10731,7 @@
       this.renderedVideoTagsKey = "";
 
       if (this.commentNode) {
-        this.restoreNode(this.commentNode);
+        this.movedPageNodes.restore(this.commentNode, this.root);
         this.commentNode = null;
       }
 
@@ -11230,12 +10746,12 @@
      */
     setLoadedComments(comments) {
       if (this.commentNode && this.commentNode !== comments) {
-        this.restoreNode(this.commentNode);
+        this.movedPageNodes.restore(this.commentNode, this.root);
         this.commentNode = null;
       }
 
       this.commentNode = comments;
-      this.movePageNode(comments, this.commentPane, "comments");
+      this.movedPageNodes.move(comments, this.commentPane, "comments");
       this.renderVideoDescription();
       this.root.classList.add("bibilili-has-comments");
       this.root.classList.remove("bibilili-has-comment-retry");
@@ -11372,7 +10888,7 @@
         return;
       }
 
-      this.restoreNode(this.videoDescriptionNode);
+      this.movedPageNodes.restore(this.videoDescriptionNode, this.root);
       this.videoDescriptionNode = null;
     }
 
@@ -12029,12 +11545,7 @@
           !selectedSource || selectedSource.items.length === 0)) {
         this.closeBrowsePanel(false);
       } else if (this.browsePanel?.isOpen) {
-        this.browsePanel.update({
-          title: this.sourceDisplayLabel(selectedSource),
-          count: selectedSource.items.length,
-          language: this.language,
-          source: selectedSource
-        });
+        this.refreshBrowsePanelSource(selectedSource);
       }
 
       if (hasOpenRail) {
@@ -12042,18 +11553,8 @@
         this.renderRail(selectedSource, resetScroll);
         this.renderedSourceKey = sourceKey;
       } else {
-        this.renderedSourceKey = null;
         this.pendingSourceMore = null;
-        this.railAutoLoadKey = null;
-        this.railAutoLoadStalledKey = null;
-        this.railSource = null;
-        this.railEntries = [];
-        this.railLocateIndex = -1;
-        this.railLocatedPosition = null;
-        this.renderRailLocate();
-        this.railEntryIndexes.clear();
-        this.railPointerCard = null;
-        this.videoPreviews.setDemand([]);
+        this.clearRailSourceState();
         this.videoCardStates = new WeakMap();
         this.scheduleRailContentRelease();
       }
@@ -12106,9 +11607,7 @@
       this.dockUtilityGroup = this.document.createElement("div");
       this.dockUtilityGroup.className = "bibilili-dock-utilities";
       this.moreButton = UiControl.button(this.document, "bibilili-action-button", () => {
-        this.favoritesView?.panel.close();
-        this.cachePopupView?.close();
-        this.closeSharePopover();
+        this.closeExtensionPopups("more");
         this.morePanel.toggle(this.moreButton);
       });
       this.moreButton.append(UiControl.icon(this.document, "more"));
@@ -12235,13 +11734,13 @@
       return true;
     }
 
-    /** Dismisses the nonmodal extension popups before the panel opens. */
-    closeExtensionPopups() {
-      this.morePanel?.close();
-      this.settingsView?.panel?.close();
-      this.favoritesView?.panel?.close();
-      this.cachePopupView?.close();
-      this.closeSharePopover();
+    /** Dismisses nonmodal extension popups except an optional keeper key. */
+    closeExtensionPopups(except = null) {
+      if (except !== "more") this.morePanel?.close();
+      if (except !== "settings") this.settingsView?.panel?.close();
+      if (except !== "favorites") this.favoritesView?.panel?.close();
+      if (except !== "cache") this.cachePopupView?.close();
+      if (except !== "share") this.closeSharePopover();
     }
 
     /**
@@ -12318,16 +11817,21 @@
       target?.focus?.({ preventScroll: true });
     }
 
+    /** Creates a disabled-by-default rail tool button with its shared icon and control wiring. */
+    createRailToolButton(kind, className, onClick, ariaControls = LIST_RAIL_ID) {
+      const button = UiControl.button(this.document, `bibilili-action-button ${className}`, onClick);
+      button.append(UiControl.icon(this.document, kind));
+      button.setAttribute("aria-controls", ariaControls);
+      button.disabled = true;
+      return button;
+    }
+
     /** Creates the Locate control first in the rail action group. */
     createRailLocate() {
-      this.railLocateButton = this.document.createElement("button");
-      this.railLocateButton.type = "button";
-      this.railLocateButton.className = "bibilili-action-button bibilili-rail-locate";
-      this.railLocateButton.append(UiControl.icon(this.document, RailActionKind.LOCATE));
-      this.railLocateButton.setAttribute("aria-controls", LIST_RAIL_ID);
-      this.railLocateButton.disabled = true;
+      this.railLocateButton = this.createRailToolButton(
+        RailActionKind.LOCATE, "bibilili-rail-locate", () => this.locateCurrentRailItem()
+      );
       this.railLocateButton.setAttribute("aria-pressed", "false");
-      this.railLocateButton.addEventListener("click", () => this.locateCurrentRailItem());
     }
 
     /** Updates the stable Locate control from the cached displayed-item index. */
@@ -12357,13 +11861,9 @@
 
     /** Creates the return-to-start icon immediately after Locate. */
     createRailStart() {
-      this.railStartButton = this.document.createElement("button");
-      this.railStartButton.type = "button";
-      this.railStartButton.className = "bibilili-action-button bibilili-rail-start";
-      this.railStartButton.append(UiControl.icon(this.document, RailActionKind.START));
-      this.railStartButton.setAttribute("aria-controls", LIST_RAIL_ID);
-      this.railStartButton.disabled = true;
-      this.railStartButton.addEventListener("click", () => this.scrollRailToStart());
+      this.railStartButton = this.createRailToolButton(
+        RailActionKind.START, "bibilili-rail-start", () => this.scrollRailToStart()
+      );
     }
 
     /** Returns to the first rail window and refreshes its source when enabled. */
@@ -12384,13 +11884,9 @@
 
     /** Creates the selected-source refresh control between Start and Search. */
     createRailRefresh() {
-      this.railRefreshButton = this.document.createElement("button");
-      this.railRefreshButton.type = "button";
-      this.railRefreshButton.className = "bibilili-action-button bibilili-rail-refresh";
-      this.railRefreshButton.append(UiControl.icon(this.document, RailActionKind.REFRESH));
-      this.railRefreshButton.setAttribute("aria-controls", LIST_RAIL_ID);
-      this.railRefreshButton.disabled = true;
-      this.railRefreshButton.addEventListener("click", () => this.refreshCurrentRail());
+      this.railRefreshButton = this.createRailToolButton(
+        RailActionKind.REFRESH, "bibilili-rail-refresh", () => this.refreshCurrentRail()
+      );
     }
 
     /** Updates refresh availability and exposes an in-flight source reload. */
@@ -12423,15 +11919,11 @@
      * Creates the Search control that opens the browse panel after Refresh.
      */
     createRailSearchLauncher() {
-      this.railSearchButton = this.document.createElement("button");
-      this.railSearchButton.type = "button";
-      this.railSearchButton.className = "bibilili-action-button bibilili-rail-search";
-      this.railSearchButton.append(UiControl.icon(this.document, RailActionKind.SEARCH));
+      this.railSearchButton = this.createRailToolButton(
+        RailActionKind.SEARCH, "bibilili-rail-search", () => this.openBrowsePanel(), BROWSE_PANEL_ID
+      );
       this.railSearchButton.setAttribute("aria-haspopup", "dialog");
       this.railSearchButton.setAttribute("aria-expanded", "false");
-      this.railSearchButton.setAttribute("aria-controls", BROWSE_PANEL_ID);
-      this.railSearchButton.disabled = true;
-      this.railSearchButton.addEventListener("click", () => this.openBrowsePanel());
       UiControl.setLabel(this.railSearchButton,
         UiStrings.message(UiMessage.RAIL_SEARCH_LABEL, this.language));
     }
@@ -12487,7 +11979,7 @@
         const button = this.sourceButtonFor(source.kind);
         availableKinds.add(source.kind);
         const label = this.sourceDisplayLabel(source);
-        LayoutRoot.setStableText(button, label);
+        UiControl.setText(button, label);
         UiControl.setLabel(button, label);
         button.setAttribute(
           "aria-current",
@@ -12501,10 +11993,7 @@
           button.removeAttribute("aria-expanded");
         }
 
-        const reference = previous.nextSibling;
-        if (reference !== button) {
-          this.sourceBar.insertBefore(button, reference);
-        }
+        UiControl.place(this.sourceBar, button, previous);
 
         previous = button;
         if (source.kind === SourceKind.FAVORITES && this.favoritesView) {
@@ -12558,10 +12047,7 @@
         UiStrings.message(UiMessage.WATCH_ACTIONS_LABEL, this.language)
       );
 
-      const groupReference = placementAnchor.nextSibling;
-      if (groupReference !== this.actionGroup) {
-        this.sourceBar.insertBefore(this.actionGroup, groupReference);
-      }
+      UiControl.place(this.sourceBar, this.actionGroup, placementAnchor);
 
       let previous = null;
       let morePrevious = null;
@@ -12670,7 +12156,7 @@
      * @returns {{ key: string, targetUrl: string } | null}
      */
     currentWatchLaterAddState() {
-      const targetUrl = LayoutRoot.currentWatchLaterAddTargetUrl();
+      const targetUrl = BilibiliRoute.shareUrlFor(window.location.href);
       if (!targetUrl) {
         return null;
       }
@@ -12684,15 +12170,6 @@
         key: identity.key,
         targetUrl
       };
-    }
-
-    /**
-     * Returns a clean current watch URL suitable for account-list mutation.
-     *
-     * @returns {string | null}
-     */
-    static currentWatchLaterAddTargetUrl() {
-      return BilibiliRoute.shareUrlFor(window.location.href);
     }
 
     /**
@@ -12715,7 +12192,7 @@
         }
       );
       button.dataset.watchActionKind = kind;
-      button.append(this.watchActionNativeVisualNode());
+      button.append(UiControl.actionVisual(this.document));
       button.append(this.watchActionCountNode());
       const label = this.document.createElement("span");
       label.className = "bibilili-action-label";
@@ -12742,15 +12219,6 @@
       }
       this.actionButtons.set(kind, button);
       return button;
-    }
-
-    /**
-     * Creates the native visual wrapper used by one watch action button.
-     *
-     * @returns {HTMLSpanElement}
-     */
-    watchActionNativeVisualNode() {
-      return UiControl.actionVisual(this.document);
     }
 
     /**
@@ -12975,14 +12443,12 @@
 
       if (fragment) {
         visual.append(fragment);
-        this.rememberWatchLaterVisualSnapshot(WatchLaterCardAction.ADD, visual);
+        this.rememberWatchLaterVisualSnapshot(visual);
         return true;
       }
 
-      if (this.hasWatchLaterVisualSnapshot(WatchLaterCardAction.ADD)) {
-        visual.replaceChildren(
-          ...this.watchLaterVisualSnapshotNodes(WatchLaterCardAction.ADD)
-        );
+      if (this.hasWatchLaterVisualSnapshot()) {
+        visual.replaceChildren(...this.watchLaterVisualSnapshotNodes());
         return true;
       }
 
@@ -12997,9 +12463,7 @@
      * @returns {string | null}
      */
     static watchLaterAccountCountText(count, language) {
-      return count === null
-        ? null
-        : AccountSourceAdapter.compactNumber(count, language);
+      return count === null ? null : UiStrings.compactNumber(count, language);
     }
 
     /**
@@ -13020,11 +12484,8 @@
      *
      * @returns {boolean}
      */
-    hasWatchLaterVisualSnapshot(action = WatchLaterCardAction.ADD) {
-      return (
-        action === WatchLaterCardAction.ADD &&
-        this.watchLaterVisualSnapshot.length > 0
-      );
+    hasWatchLaterVisualSnapshot() {
+      return this.watchLaterVisualSnapshot.length > 0;
     }
 
     /**
@@ -13035,22 +12496,17 @@
      */
     hasWatchLaterActionVisual(action) {
       return (
-        this.hasWatchLaterVisualSnapshot(action) ||
-        action === WatchLaterCardAction.DELETE
+        action === WatchLaterCardAction.DELETE ||
+        (action === WatchLaterCardAction.ADD && this.hasWatchLaterVisualSnapshot())
       );
     }
 
     /**
      * Stores cloneable watch-later visual nodes for later lazy reconciles.
      *
-     * @param {string} action
      * @param {Element} visual
      */
-    rememberWatchLaterVisualSnapshot(action, visual) {
-      if (action !== WatchLaterCardAction.ADD) {
-        return;
-      }
-
+    rememberWatchLaterVisualSnapshot(visual) {
       const key = visual.innerHTML;
 
       if (key === this.watchLaterVisualSnapshotKey) {
@@ -13066,13 +12522,10 @@
     /**
      * Returns fresh clones of the captured native watch-later visual.
      *
-     * @param {string} action
      * @returns {Node[]}
      */
-    watchLaterVisualSnapshotNodes(action) {
-      return action === WatchLaterCardAction.ADD
-        ? this.watchLaterVisualSnapshot.map((node) => node.cloneNode(true))
-        : [];
+    watchLaterVisualSnapshotNodes() {
+      return this.watchLaterVisualSnapshot.map((node) => node.cloneNode(true));
     }
 
     /**
@@ -13098,7 +12551,7 @@
         return [LayoutRoot.watchLaterDeleteLocalIcon(this.document)];
       }
 
-      return this.watchLaterVisualSnapshotNodes(action);
+      return action === WatchLaterCardAction.ADD ? this.watchLaterVisualSnapshotNodes() : [];
     }
 
     /**
@@ -13108,30 +12561,16 @@
      * @returns {SVGSVGElement}
      */
     static watchLaterDeleteLocalIcon(document) {
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      const path = document.createElementNS(
-        "http://www.w3.org/2000/svg",
-        "path"
+      return UiControl.svgIcon(
+        document,
+        "M3 4.6h10M6.25 4.6V3.35h3.5V4.6M4.35 6.15l.45 6.25c.06.78.71 1.4 1.49 1.4h3.42c.78 0 1.43-.62 1.49-1.4l.45-6.25M6.75 7.65v3.8M9.25 7.65v3.8",
+        {
+          viewBox: "0 0 16 16",
+          size: 16,
+          strokeWidth: 1.45,
+          className: "bibilili-card-watch-later-delete-icon"
+        }
       );
-
-      svg.classList.add("bibilili-card-watch-later-delete-icon");
-      svg.setAttribute("viewBox", "0 0 16 16");
-      svg.setAttribute("width", "16");
-      svg.setAttribute("height", "16");
-      svg.setAttribute("fill", "none");
-      svg.setAttribute("aria-hidden", "true");
-      svg.setAttribute("focusable", "false");
-      path.setAttribute(
-        "d",
-        "M3 4.6h10M6.25 4.6V3.35h3.5V4.6M4.35 6.15l.45 6.25c.06.78.71 1.4 1.49 1.4h3.42c.78 0 1.43-.62 1.49-1.4l.45-6.25M6.75 7.65v3.8M9.25 7.65v3.8"
-      );
-      path.setAttribute("stroke", "currentColor");
-      path.setAttribute("stroke-width", "1.45");
-      path.setAttribute("stroke-linecap", "round");
-      path.setAttribute("stroke-linejoin", "round");
-      svg.append(path);
-
-      return svg;
     }
 
     /**
@@ -13739,7 +13178,7 @@
         this.language,
         [LayoutRoot.formatPlaybackTime(this.shareTimestampSeconds)]
       );
-      LayoutRoot.setStableText(this.shareTimestampLabel, text);
+      UiControl.setText(this.shareTimestampLabel, text);
       UiControl.setLabel(this.shareTimestampButton, text);
       this.sharePanel.root.setAttribute(
         "aria-label",
@@ -14183,8 +13622,8 @@
 
       if (node instanceof Element) {
         return (
-          node.matches("svg, path, use, img, picture, canvas") ||
-          Boolean(node.querySelector("svg, path, use, img, picture, canvas")) ||
+          node.matches(ACTION_VISUAL_PART_SELECTOR) ||
+          Boolean(node.querySelector(ACTION_VISUAL_PART_SELECTOR)) ||
           Boolean(DomProbe.compactText(node))
         );
       }
@@ -14216,8 +13655,8 @@
     static hasWatchActionIconContent(node) {
       if (node instanceof Element) {
         return (
-          node.matches("svg, path, use, img, picture, canvas") ||
-          Boolean(node.querySelector("svg, path, use, img, picture, canvas")) ||
+          node.matches(ACTION_VISUAL_PART_SELECTOR) ||
+          Boolean(node.querySelector(ACTION_VISUAL_PART_SELECTOR)) ||
           Boolean(
             node.querySelector("[data-bibilili-action-icon-clone='true']")
           )
@@ -14317,8 +13756,8 @@
       return (
         text &&
         LayoutRoot.shouldDropWatchActionVisualText(text, action) &&
-        !source.matches("svg, img, picture, canvas") &&
-        !source.querySelector("svg, img, picture, canvas")
+        !source.matches(ACTION_VISUAL_MEDIA_SELECTOR) &&
+        !source.querySelector(ACTION_VISUAL_MEDIA_SELECTOR)
       );
     }
 
@@ -14333,9 +13772,9 @@
       const text = DomProbe.compactText(source);
 
       return (
-        source.matches("svg, img, picture, canvas") ||
+        source.matches(ACTION_VISUAL_MEDIA_SELECTOR) ||
         /(?:^|[-_\s])icon(?:[-_\s]|$)/iu.test(className) ||
-        (!text && Boolean(source.querySelector("svg, img, picture, canvas")))
+        (!text && Boolean(source.querySelector(ACTION_VISUAL_MEDIA_SELECTOR)))
       );
     }
 
@@ -14378,11 +13817,10 @@
         return;
       }
 
-      if (!this.currentSources.some((source) => source.kind === kind)) {
+      const source = this.currentSources.find((candidate) => candidate.kind === kind);
+      if (!source) {
         return;
       }
-
-      const source = this.currentSources.find((candidate) => candidate.kind === kind);
       if (kind === SourceKind.FAVORITES && !source.folderId && this.favoritesView) {
         this.favoritesView.open();
         return;
@@ -14542,6 +13980,21 @@
     /**
      * Releases viewport observers and pending demand when layout ownership ends.
      */
+    /** Clears active rail source bookkeeping without disconnecting long-lived observers. */
+    clearRailSourceState() {
+      this.renderedSourceKey = null;
+      this.railAutoLoadKey = null;
+      this.railAutoLoadStalledKey = null;
+      this.railSource = null;
+      this.railEntries = [];
+      this.railLocateIndex = -1;
+      this.railLocatedPosition = null;
+      this.renderRailLocate();
+      this.railEntryIndexes.clear();
+      this.railPointerCard = null;
+      this.videoPreviews.setDemand([]);
+    }
+
     stopRailWindow() {
       this.cancelRailLocate();
       if (this.railRenderFrame !== null) {
@@ -14554,17 +14007,8 @@
       this.document.removeEventListener("pointerup", this.railPointerEndHandler, true);
       this.document.removeEventListener("pointercancel", this.railPointerEndHandler, true);
       this.railPointerEndHandler = null;
-      this.railPointerCard = null;
-      this.railSource = null;
-      this.railAutoLoadKey = null;
-      this.railAutoLoadStalledKey = null;
-      this.railEntries = [];
-      this.railLocateIndex = -1;
-      this.renderRailLocate();
-      this.railEntryIndexes.clear();
+      this.clearRailSourceState();
       this.railStride = 0;
-      this.renderedSourceKey = null;
-      this.videoPreviews.setDemand([]);
     }
 
     /**
@@ -14602,15 +14046,7 @@
       this.railLocateIndex = -1;
       this.railEntries = source.items.map((item, index) => {
         const key = this.videoCardRenderKey(item, keyCounts);
-        const itemMatchKey = currentMatchKey
-          ? SourceAdapter.matchKeyForUrl(source.kind, item.targetUrl)
-          : null;
-        const isCurrent = Boolean(this.currentRailItemMatchReason(
-          source.kind,
-          item,
-          currentMatchKey,
-          itemMatchKey
-        ));
+        const isCurrent = this.isCurrentItemForSource(source.kind, item, currentMatchKey);
         if (this.railLocateIndex === -1 && (isCurrent || key === locateKey)) {
           this.railLocateIndex = index;
         }
@@ -14683,7 +14119,7 @@
         : source.status === AccountSourceStatus.SIGNED_OUT ? UiMessage.FAVORITES_SIGN_IN_MESSAGE
           : failed ? UiMessage.FAVORITES_ERROR_MESSAGE
             : !source.folderId ? UiMessage.FAVORITES_CHOOSE_LABEL : UiMessage.FAVORITES_EMPTY_MESSAGE;
-      LayoutRoot.setStableText(state.firstElementChild, UiStrings.message(message, this.language));
+      UiControl.setText(state.firstElementChild, UiStrings.message(message, this.language));
       const button = state.lastChild;
       button.hidden = loading || Boolean(source.folderId && !failed);
       UiControl.setTextButtonLabel(button, UiStrings.message(
@@ -14941,14 +14377,11 @@
     renderSilentSourceTail(source, row) {
       let tail = row.querySelector(SOURCE_TAIL_SELECTOR);
       if (!tail) {
-        tail = this.document.createElement("button");
-        tail.type = "button";
-        tail.className = SOURCE_TAIL_CLASS;
-        tail.dataset.bibililiRailSentinel = "true";
-        tail.setAttribute("aria-controls", LIST_RAIL_ID);
-        tail.addEventListener("click", () => {
+        tail = UiControl.button(this.document, SOURCE_TAIL_CLASS, () => {
           void this.handleSilentSourceRetry(tail);
         });
+        tail.dataset.bibililiRailSentinel = "true";
+        tail.setAttribute("aria-controls", LIST_RAIL_ID);
         row.append(tail);
       }
 
@@ -14982,7 +14415,7 @@
         tail.disabled = false;
         tail.removeAttribute("aria-hidden");
         tail.removeAttribute("aria-busy");
-        LayoutRoot.setStableText(tail, label);
+        UiControl.setText(tail, label);
         UiControl.setLabel(tail, UiStrings.message(
           UiMessage.SOURCE_MORE_BUTTON_LABEL,
           this.language,
@@ -14997,13 +14430,8 @@
       tail.removeAttribute("title");
       tail.removeAttribute("aria-label");
       if (!tail.querySelector(SOURCE_TAIL_SKELETON_SELECTOR)) {
-        tail.replaceChildren(this.createSourceTailSkeleton());
+        tail.replaceChildren(SourceTailSkeleton.create(this.document));
       }
-    }
-
-    /** @returns {HTMLElement} Decorative cover and text bars for the tail. */
-    createSourceTailSkeleton() {
-      return SourceTailSkeleton.create(this.document);
     }
 
     /**
@@ -15141,7 +14569,7 @@
           ? UiMessage.SOURCE_MORE_RETRY_LABEL
           : UiMessage.SOURCE_MORE_LABEL;
       const label = UiStrings.message(message, this.language);
-      LayoutRoot.setStableText(button, label);
+      UiControl.setText(button, label);
       UiControl.setLabel(button, UiStrings.message(
         UiMessage.SOURCE_MORE_BUTTON_LABEL,
         this.language,
@@ -15228,7 +14656,7 @@
       const keys = new Set();
 
       for (const item of watchLaterSource?.items ?? []) {
-        const key = SourceAdapter.archiveIdentityForUrl(item.targetUrl)?.key;
+        const key = BilibiliRoute.archiveIdentityForUrl(item.targetUrl)?.key;
 
         if (key) {
           keys.add(key);
@@ -15328,7 +14756,7 @@
      * @returns {string}
      */
     static videoCardBaseRenderKey(item) {
-      const routeKey = SourceAdapter.watchRouteKeyForUrl(item.targetUrl);
+      const routeKey = BilibiliRoute.watchRouteKeyForUrl(item.targetUrl);
 
       return routeKey
         ? `route:${routeKey}`
@@ -15390,19 +14818,30 @@
      * @param {VideoItem} item
      * @returns {boolean}
      */
-    browseCardIsCurrent(source, item) {
-      const currentMatchKey = LayoutRoot.sourceHighlightsCurrentCard(source.kind)
-        ? SourceAdapter.matchKeyForUrl(source.kind, window.location.href)
-        : null;
+    /**
+     * Checks whether an item matches the current watch route for its source kind.
+     * @param {string} sourceKind
+     * @param {VideoItem} item
+     * @param {string | null} currentMatchKey
+     * @returns {boolean}
+     */
+    isCurrentItemForSource(sourceKind, item, currentMatchKey) {
       const itemMatchKey = currentMatchKey
-        ? SourceAdapter.matchKeyForUrl(source.kind, item.targetUrl)
+        ? SourceAdapter.matchKeyForUrl(sourceKind, item.targetUrl)
         : null;
       return Boolean(this.currentRailItemMatchReason(
-        source.kind,
+        sourceKind,
         item,
         currentMatchKey,
         itemMatchKey
       ));
+    }
+
+    browseCardIsCurrent(source, item) {
+      const currentMatchKey = LayoutRoot.sourceHighlightsCurrentCard(source.kind)
+        ? SourceAdapter.matchKeyForUrl(source.kind, window.location.href)
+        : null;
+      return this.isCurrentItemForSource(source.kind, item, currentMatchKey);
     }
 
     /**
@@ -15469,45 +14908,13 @@
      * @returns {VideoCardParts}
      */
     videoCardParts(card) {
-      const existingLink = card.querySelector(".bibilili-card-link");
-      const existingThumb = existingLink?.querySelector(".bibilili-card-thumb");
-      const existingImage = existingThumb?.querySelector("img");
-      const existingPlaceholder = existingThumb?.querySelector(
-        ".bibilili-card-placeholder"
-      );
-      const existingDuration = existingThumb?.querySelector(
-        ".bibilili-card-duration"
-      );
-      const existingTitle = existingLink?.querySelector(".bibilili-card-title");
-      const existingMeta = existingLink?.querySelector(".bibilili-card-meta");
-      const existingWatchLaterButton = card.querySelector(
-        ".bibilili-card-watch-later-button"
-      );
-
-      if (
-        existingLink instanceof HTMLAnchorElement &&
-        existingThumb instanceof HTMLElement &&
-        existingImage instanceof HTMLImageElement &&
-        existingPlaceholder instanceof HTMLElement &&
-        existingDuration instanceof HTMLElement &&
-        existingTitle instanceof HTMLElement &&
-        existingMeta instanceof HTMLElement &&
-        existingWatchLaterButton instanceof HTMLButtonElement
-      ) {
-        return {
-          link: existingLink,
-          thumb: existingThumb,
-          image: existingImage,
-          placeholder: existingPlaceholder,
-          duration: existingDuration,
-          title: existingTitle,
-          meta: existingMeta,
-          watchLaterButton: existingWatchLaterButton
-        };
+      const cache = (this.videoCardPartsCache ??= new WeakMap());
+      const cached = cache.get(card);
+      if (cached && cached.link.parentElement === card) {
+        return cached;
       }
 
-      const link = this.document.createElement("a");
-      link.className = "bibilili-card-link";
+      const link = UiControl.el(this.document, "a", "bibilili-card-link");
       link.addEventListener(
         "click",
         (event) => {
@@ -15516,35 +14923,26 @@
         true
       );
 
-      const thumb = this.document.createElement("span");
-      thumb.className = "bibilili-card-thumb";
+      const thumb = UiControl.el(this.document, "span", "bibilili-card-thumb");
 
       const image = this.document.createElement("img");
       image.loading = "lazy";
       image.decoding = "async";
       image.alt = "";
 
-      const placeholder = this.document.createElement("span");
-      placeholder.className = "bibilili-card-placeholder";
-
-      const duration = this.document.createElement("span");
-      duration.className = "bibilili-card-duration";
-
+      const placeholder = UiControl.el(this.document, "span", "bibilili-card-placeholder");
+      const duration = UiControl.el(this.document, "span", "bibilili-card-duration");
       thumb.append(image, placeholder, duration);
 
-      const title = this.document.createElement("span");
-      title.className = "bibilili-card-title";
-
-      const meta = this.document.createElement("span");
-      meta.className = "bibilili-card-meta";
-
+      const title = UiControl.el(this.document, "span", "bibilili-card-title");
+      const meta = UiControl.el(this.document, "span", "bibilili-card-meta");
       const watchLaterButton = this.watchLaterActionButton();
 
       link.append(thumb, title, meta);
       card.replaceChildren(link, watchLaterButton);
       this.videoCardStates.delete(card);
 
-      return {
+      const parts = {
         link,
         thumb,
         image,
@@ -15554,6 +14952,8 @@
         meta,
         watchLaterButton
       };
+      cache.set(card, parts);
+      return parts;
     }
 
     /**
@@ -15899,7 +15299,7 @@
         return "";
       }
 
-      return SourceAdapter.archiveIdentityForUrl(item.targetUrl)?.key ?? "";
+      return BilibiliRoute.archiveIdentityForUrl(item.targetUrl)?.key ?? "";
     }
 
     /**
@@ -15911,18 +15311,10 @@
      */
     static sameVideoCardRenderState(previousState, nextState) {
       return (
-        previousState.targetUrl === nextState.targetUrl &&
         previousState.title === nextState.title &&
         previousState.thumbnailUrl === nextState.thumbnailUrl &&
         previousState.duration === nextState.duration &&
-        previousState.metaText === nextState.metaText &&
-        previousState.watchLaterAction === nextState.watchLaterAction &&
-        previousState.watchLaterActionKey === nextState.watchLaterActionKey &&
-        previousState.watchLaterActionTargetUrl ===
-          nextState.watchLaterActionTargetUrl &&
-        previousState.watchLaterActionLabel ===
-          nextState.watchLaterActionLabel &&
-        previousState.isCurrent === nextState.isCurrent
+        previousState.metaText === nextState.metaText
       );
     }
 
@@ -15994,7 +15386,7 @@
           }
 
           return source.items.some((item) => {
-            const itemRouteKey = SourceAdapter.watchRouteKeyForUrl(
+            const itemRouteKey = BilibiliRoute.watchRouteKeyForUrl(
               item.targetUrl
             );
             const matchReason = this.currentRailItemMatchReason(
@@ -16081,48 +15473,12 @@
     }
 
     /**
-     * Moves a page-owned node into an extension pane and leaves a placeholder.
-     *
-     * The moved-node store owns the native restore target. Callers pass only
-     * page-owned player or comment nodes; extension-owned children should be
-     * recreated or removed instead of being restored through this path.
-     *
-     * @param {Element} node
-     * @param {Element} pane
-     * @param {string} placeholderName
-     */
-    movePageNode(node, pane, placeholderName) {
-      this.movedPageNodes.move(node, pane, placeholderName);
-    }
-
-    /**
-     * Restores a moved page-owned node to its original placeholder.
-     *
-     * Restoration is idempotent for null or already-restored nodes.
-     * Note: Bilibili can remove the placeholder during navigation, so the
-     * store uses the current layout root to detect whether the live node still
-     * needs to be released.
-     *
-     * @param {Element | null} node
-     */
-    restoreNode(node) {
-      this.movedPageNodes.restore(node, this.root);
-    }
-
-    /**
      * Marks page-owned source roots so CSS hides their original placement.
      *
      * @param {VideoListSource[]} sources
      */
     markSourceRoots(sources) {
       this.sourceRootMarker.mark(sources);
-    }
-
-    /**
-     * Removes extension source markers from previously marked roots.
-     */
-    unmarkSourceRoots() {
-      this.sourceRootMarker.unmark();
     }
   }
 
@@ -16180,8 +15536,6 @@
       });
       this.layout.favoritesView = this.favoritesView;
       this.currentAllSources = [];
-      /** @type {(() => void) | null} Hook populated by Phase 3 Cache Panel overlay. */
-      this.onOpenCachePanel = null;
       this.cacheController = new CacheController({
         getPreferences: () => this.preferences,
         onPreferencesChange: (preferences) => this.setPreferences(preferences),
@@ -16201,12 +15555,7 @@
       });
       this.cachePopupView = new CachePopupView(document, {
         controller: this.cacheController,
-        onOpen: () => {
-          this.settingsView?.panel.close();
-          this.layout.morePanel?.close();
-          this.layout.closeSharePopover();
-          this.favoritesView.panel.close();
-        },
+        onOpen: () => this.layout.closeExtensionPopups("cache"),
         onClose: () => this.layout.syncCacheActionButton()
       });
       this.layout.cacheController = this.cacheController;
@@ -16246,12 +15595,7 @@
             this.settingsView.panel.isOpen ? this.settingsView.panel.root
               : this.settingsView.performanceWidget.button?.parentElement ?? this.document.body)
         },
-        onOpen: () => {
-          this.layout.morePanel?.close();
-          this.layout.closeSharePopover();
-          this.favoritesView.panel.close();
-          this.cachePopupView.close();
-        },
+        onOpen: () => this.layout.closeExtensionPopups("settings"),
         renderIcon: (kind, visual) => this.layout.renderSettingsIcon(kind, visual)
       });
       this.layout.settingsView = this.settingsView;
@@ -16903,7 +16247,7 @@
       }
       if (
         !wasPending && !target.searchParams.has("t") &&
-        SourceAdapter.watchRouteKeyForUrl(targetUrl) === SourceAdapter.currentWatchRouteKey()
+        BilibiliRoute.watchRouteKeyForUrl(targetUrl) === SourceAdapter.currentWatchRouteKey()
       ) {
         event.preventDefault();
         return;
@@ -16913,7 +16257,7 @@
         this.videoLoading.cancel();
         return;
       }
-      this.videoLoading.begin(SourceAdapter.watchRouteKeyForUrl(target.href));
+      this.videoLoading.begin(BilibiliRoute.watchRouteKeyForUrl(target.href));
       this.performanceMonitor.event("navigation_start");
       const accepted = this.navigation.navigate(target.href, (success, landedUrl, reason) => {
         if (!this.enabled || !this.isWatchPage()) return;
@@ -16926,8 +16270,8 @@
         this.performanceMonitor.event("navigation_success");
         this.videoLoading.confirm(landedUrl);
         if (
-          SourceAdapter.watchRouteKeyForUrl(landedUrl) !==
-          SourceAdapter.watchRouteKeyForUrl(target.href)
+          BilibiliRoute.watchRouteKeyForUrl(landedUrl) !==
+          BilibiliRoute.watchRouteKeyForUrl(target.href)
         ) {
           // Note: Bilibili can canonicalize an AV request to its BV watch URL.
           this.recordVideoCardNavigationSource(sourceKind, landedUrl, folderId);
@@ -16954,7 +16298,7 @@
      * @param {string} [folderId] Favorite folder carried through native canonicalization.
      */
     recordVideoCardNavigationSource(sourceKind, targetUrl, folderId) {
-      const targetRouteKey = SourceAdapter.watchRouteKeyForUrl(targetUrl);
+      const targetRouteKey = BilibiliRoute.watchRouteKeyForUrl(targetUrl);
 
       if (!SOURCE_ORDER.includes(sourceKind)) {
         return;
@@ -16990,14 +16334,12 @@
       const origin = this.pendingVideoCardNavigationOrigin;
       this.pendingVideoCardNavigationOrigin = null;
 
-      if (
-        origin &&
-        currentRouteKey &&
-        origin.targetRouteKey === currentRouteKey &&
-        CardNavigationOriginStore.isFresh(origin)
-      ) {
+      const originRoute = origin && currentRouteKey && origin.targetRouteKey === currentRouteKey
+        ? CardNavigationOriginStore.freshRoute(origin)
+        : null;
+      if (originRoute) {
         CardNavigationOriginStore.clear();
-        return SourceRoute.normalize(origin);
+        return originRoute;
       }
 
       if (origin) {
@@ -17159,7 +16501,7 @@
       }
       const targetUrl = window.location.href;
       if (!this.enabled || this.layout.isVideoLoading ||
-          !SourceAdapter.archiveIdentityForUrl(targetUrl)) return false;
+          !BilibiliRoute.archiveIdentityForUrl(targetUrl)) return false;
 
       const clickCount = event?.detail ?? 0;
       if (clickCount > 1) {
@@ -17334,10 +16676,7 @@
     async openFavoriteFolders(choose) {
       const request = this.favoriteOpenSequence = (this.favoriteOpenSequence ?? 0) + 1;
       if (!this.enabled || !this.preferences.sources[SourceKind.FAVORITES]) return;
-      this.settingsView.panel.close();
-      this.layout.morePanel?.close();
-      this.cachePopupView.close();
-      this.layout.closeSharePopover();
+      this.layout.closeExtensionPopups("favorites");
       await this.accountSources.loadFavoriteFolderDirectory(true);
       if (request !== this.favoriteOpenSequence || !this.enabled ||
           !this.preferences.sources[SourceKind.FAVORITES] || !this.favoritesView.panel.isOpen) return;
@@ -17348,13 +16687,9 @@
       }
     }
 
-    /** Opens the full Cache Panel overlay, or a registered override when present. */
+    /** Opens the full Cache Panel overlay. */
     openCachePanel() {
       if (!this.preferences.features.localCache) return false;
-      if (this.onOpenCachePanel) {
-        this.layout.closeExtensionPopups();
-        return Boolean(this.onOpenCachePanel());
-      }
       return this.layout.openCachePanel();
     }
 
@@ -17475,8 +16810,8 @@
       const accountId = recording ? await this.operationAccountId() : null;
       await this.accountSources.deleteWatchLaterItem(aid, () => {
         if (!this.layout.isRailLocated) return;
-        const current = SourceAdapter.archiveIdentityForUrl(window.location.href);
-        if (current && (current.key === SourceAdapter.archiveIdentityForUrl(targetUrl)?.key ||
+        const current = BilibiliRoute.archiveIdentityForUrl(window.location.href);
+        if (current && (current.key === BilibiliRoute.archiveIdentityForUrl(targetUrl)?.key ||
             (current.queryName === "aid" && current.queryValue === aid))) {
           this.layout.cancelRailLocate();
         }
@@ -17862,7 +17197,6 @@
       RailWindow,
       RegionDiscovery,
       SiteMode,
-      SiteSearchSession,
       SourceAdapter,
       WatchActionKind,
       SourceKind,

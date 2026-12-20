@@ -840,16 +840,15 @@ test("CachePopupView handles readiness states, scope counts, >20 confirmation, c
   assert.ok(sent.some((m) => m.op === "request" && m.payload.path === "/api/v1/jobs/job-active/cancel"));
   assert.ok(sent.some((m) => m.op === "request" && m.payload.path === "/api/v1/jobs/job-failed/retry"));
 
-  // Footer buttons: Open cache library invokes Phase 3 hook and closes popup; Open cache folder reveals folder.
-  let panelOpened = 0;
-  controller.onOpenCachePanel = () => { panelOpened += 1; return true; };
+  // Footer buttons: Open cache library opens CachePanel and closes popup; Open cache folder reveals folder.
   cachePopup.openFolderButton.dispatch("click");
   await flushAsync();
   assert.ok(sent.some((m) => m.op === "request" && m.payload.path === "/api/v1/folder/reveal"));
 
   cachePopup.openPanelButton.dispatch("click");
-  assert.equal(panelOpened, 1);
+  assert.equal(controller.layout.cachePanel.isOpen, true);
   assert.equal(cachePopup.isOpen, false);
+  controller.layout.cachePanel.close();
 
   // Closing the popup leaves active jobs polling until all jobs settle.
   assert.ok(timers.size > 0, "active jobs keep polling after popup closes");
