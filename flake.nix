@@ -2,7 +2,7 @@
   description = "Local cache companion service for the Bibilili browser extension";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
   };
 
   outputs = { self, nixpkgs }:
@@ -27,41 +27,26 @@
             wrapProgram $out/bin/bibilili-cache \
               --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.yt-dlp pkgs.ffmpeg ]}
           '';
+          doInstallCheck = true;
+          installCheckPhase = ''
+            runHook preInstallCheck
+            grep -Fq "${pkgs.yt-dlp}/bin" "$out/bin/bibilili-cache"
+            grep -Fq "${pkgs.ffmpeg}/bin" "$out/bin/bibilili-cache"
+            "$out/bin/bibilili-cache" --help | grep -Fq "bibilili-cache ${cargoToml.package.version}"
+            token="$("$out/bin/bibilili-cache" token --data-dir "$TMPDIR/nix-install-check")"
+            test "''${#token}" -eq 64
+            runHook postInstallCheck
+          '';
           meta = {
             description = cargoToml.package.description;
             homepage = "https://github.com/LighghtEeloo/bibilili";
             license = pkgs.lib.licenses.mit;
+            platforms = pkgs.lib.platforms.unix;
             mainProgram = "bibilili-cache";
           };
         };
-    in
-    {
-      overlays.default = final: _prev: {
-        bibilili-cache = mkBibililiCache final;
-      };
 
-      packages = forAllSystems (pkgs:
-        let
-          bibilili-cache = mkBibililiCache pkgs;
-        in
-        {
-          inherit bibilili-cache;
-          default = bibilili-cache;
-        }
-      );
-
-      apps = forAllSystems (pkgs: {
-        default = {
-          type = "app";
-          program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.bibilili-cache}/bin/bibilili-cache";
-        };
-      });
-
-      checks = forAllSystems (pkgs: {
-        bibilili-cache = self.packages.${pkgs.stdenv.hostPlatform.system}.bibilili-cache;
-      });
-
-      homeManagerModules.default =
+      homeModule =
         { config, lib, pkgs, ... }:
         let
           cfg = config.services.bibilili-cache;
@@ -137,5 +122,81 @@
             })
           ]);
         };
+    in
+    {
+      overlays.default = final: _prev: {
+        bibilili-cache = mkBibililiCache final;
+      };
+
+      packages = forAllSystems (pkgs:
+        let
+          bibilili-cache = mkBibililiCache pkgs;
+        in
+        {
+          inherit bibilili-cache;
+          default = bibilili-cache;
+        }
+      );
+
+      apps = forAllSystems (pkgs: {
+        default = {
+          type = "app";
+          program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.bibilili-cache}/bin/bibilili-cache";
+        };
+      });
+
+      checks = forAllSystems (pkgs:
+        let
+          overlayPkg = (pkgs.extend self.overlays.default).bibilili-cache;
+          expectedBin = pkgs.lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.bibilili-cache;
+          evaluatedHome = pkgs.lib.evalModules {
+            modules = [
+              homeModule
+              {
+                _module.args = { inherit pkgs; };
+                options = {
+                  systemd.user.services = pkgs.lib.mkOption {
+                    type = pkgs.lib.types.attrsOf pkgs.lib.types.anything;
+                    default = { };
+                  };
+                  launchd.agents = pkgs.lib.mkOption {
+                    type = pkgs.lib.types.attrsOf pkgs.lib.types.anything;
+                    default = { };
+                  };
+                };
+                config.services.bibilili-cache = {
+                  enable = true;
+                  port = 47125;
+                  dataDir = "/var/lib/bibilili-cache";
+                };
+              }
+            ];
+          };
+          expectedArgs = [
+            expectedBin
+            "serve"
+            "--port"
+            "47125"
+            "--data-dir"
+            "/var/lib/bibilili-cache"
+          ];
+          homeCheckOk =
+            if pkgs.stdenv.isLinux then
+              evaluatedHome.config.systemd.user.services.bibilili-cache.Service.ExecStart
+              == pkgs.lib.escapeShellArgs expectedArgs
+            else
+              evaluatedHome.config.launchd.agents.bibilili-cache.config.ProgramArguments
+              == expectedArgs;
+        in
+        {
+          bibilili-cache = overlayPkg;
+          home-module =
+            assert homeCheckOk;
+            pkgs.runCommand "bibilili-cache-home-module-check" { } "touch $out";
+        }
+      );
+
+      homeModules.default = homeModule;
+      homeManagerModules.default = homeModule;
     };
 }
