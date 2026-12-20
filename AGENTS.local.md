@@ -1,7 +1,17 @@
 # Bibilili Project Rules
 
 Bibilili combines a no-build Manifest V3 extension with an optional Rust cache service.
-These rules supplement [AGENTS.md](AGENTS.md).
+These rules supplement [AGENTS.md](AGENTS.md), copied verbatim from
+`default-workspace/tools/new-dsh-plugin/AGENTS.template.md`. Refresh it by copying the template.
+Write the README, design, and other project documentation in English unless requested otherwise.
+
+## Task Records
+
+Small changes need no task file. For handoffs, unresolved experiments, or durable verification evidence,
+use `tasks/YYYY-MM-DD-short-name/README.md` with the start date and a lowercase ASCII slug.
+Record the goal, scope, acceptance criteria, findings, evidence, and open questions.
+Resume in the same record. At closeout, link to approved decisions in the design, regression tests,
+and updated usage instructions. Keep temporary output and secrets out of Git.
 
 ## Where to Make a Change
 
