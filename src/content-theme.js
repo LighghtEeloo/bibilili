@@ -9,6 +9,7 @@
   const BILIBILI_DARK_PAGE_ATTR = "common-theme-dark-page";
   const BILIBILI_DARK_PAGE_VALUE = "common";
   const BILIBILI_LEGACY_DARK_COMMON_ATTR = "common-theme-dark-common";
+  const BILIBILI_THEME_CHANGE_EVENT = "global.themeChange";
 
   /**
    * Closed Bilibili theme modes.
@@ -30,10 +31,15 @@
      */
     static sync(document) {
       const mode = BilibiliThemeSync.systemTheme();
+      const changed = [
+        BilibiliThemeSync.writeThemeCookie(document, mode),
+        BilibiliThemeSync.applyThemeMarkers(document, mode),
+        BilibiliThemeSync.swapThemeStylesheet(document, mode)
+      ].some(Boolean);
 
-      BilibiliThemeSync.writeThemeCookie(document, mode);
-      BilibiliThemeSync.applyThemeMarkers(document, mode);
-      BilibiliThemeSync.swapThemeStylesheet(document, mode);
+      if (changed) {
+        BilibiliThemeSync.announceThemeChange(document, mode);
+      }
 
       return mode;
     }
@@ -98,17 +104,21 @@
      *
      * @param {Document} document
      * @param {string} mode
+     * @returns {boolean} Whether any marker changed.
      */
     static applyThemeMarkers(document, mode) {
       const root = document.documentElement;
 
       if (!root) {
-        return;
+        return false;
       }
 
       if (mode === ThemeMode.DARK) {
+        let changed = false;
+
         if (root.getAttribute(BILIBILI_DARK_PAGE_ATTR) !== BILIBILI_DARK_PAGE_VALUE) {
           root.setAttribute(BILIBILI_DARK_PAGE_ATTR, BILIBILI_DARK_PAGE_VALUE);
+          changed = true;
         }
         /*
          * Note: Bilibili has used both common-theme-dark-page="common" and a
@@ -116,12 +126,47 @@
          */
         if (!root.hasAttribute(BILIBILI_LEGACY_DARK_COMMON_ATTR)) {
           root.setAttribute(BILIBILI_LEGACY_DARK_COMMON_ATTR, "");
+          changed = true;
         }
-        return;
+        return changed;
       }
+
+      const changed =
+        root.hasAttribute(BILIBILI_DARK_PAGE_ATTR) ||
+        root.hasAttribute(BILIBILI_LEGACY_DARK_COMMON_ATTR);
 
       root.removeAttribute(BILIBILI_DARK_PAGE_ATTR);
       root.removeAttribute(BILIBILI_LEGACY_DARK_COMMON_ATTR);
+      return changed;
+    }
+
+    /**
+     * Broadcasts a theme change to Bilibili page components.
+     *
+     * Note: Bilibili's comment components read the theme cookie once at mount
+     * and then follow the header's `global.themeChange` window event, whose
+     * `detail` is the theme mode. Without this event, mounted comments keep
+     * the previous theme's tag and badge colors.
+     *
+     * @param {Document} document
+     * @param {string} mode
+     * @returns {boolean} Whether the event was dispatched.
+     */
+    static announceThemeChange(document, mode) {
+      const view = document.defaultView;
+
+      if (
+        !BilibiliThemeSync.isThemeMode(mode) ||
+        typeof view?.dispatchEvent !== "function" ||
+        typeof view.CustomEvent !== "function"
+      ) {
+        return false;
+      }
+
+      view.dispatchEvent(
+        new view.CustomEvent(BILIBILI_THEME_CHANGE_EVENT, { detail: mode })
+      );
+      return true;
     }
 
     /**
@@ -195,6 +240,7 @@
     BROWSER_DARK_SCHEME_QUERY,
     BILIBILI_DARK_PAGE_ATTR,
     BILIBILI_LEGACY_DARK_COMMON_ATTR,
+    BILIBILI_THEME_CHANGE_EVENT,
     BILIBILI_THEME_COOKIE_NAME,
     BILIBILI_THEME_STYLE_LINK_SELECTOR,
     BilibiliThemeSync,

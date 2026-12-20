@@ -8,6 +8,7 @@ require("../src/content-theme.js");
 const {
   BILIBILI_DARK_PAGE_ATTR,
   BILIBILI_LEGACY_DARK_COMMON_ATTR,
+  BILIBILI_THEME_CHANGE_EVENT,
   BILIBILI_THEME_COOKIE_NAME,
   BILIBILI_THEME_STYLE_LINK_SELECTOR,
   BROWSER_DARK_SCHEME_QUERY,
@@ -61,9 +62,17 @@ function fakeDocument({ cookie = "", stylesheetHref = "" } = {}) {
   const documentElement = new FakeElement();
   const stylesheet = stylesheetHref ? { href: stylesheetHref } : null;
   const cookieWrites = [];
+  const events = [];
   const document = {
     documentElement,
     cookieWrites,
+    defaultView: {
+      CustomEvent,
+      dispatchEvent: (event) => {
+        events.push(event);
+        return true;
+      }
+    },
     querySelector: (selector) =>
       selector === BILIBILI_THEME_STYLE_LINK_SELECTOR ? stylesheet : null
   };
@@ -99,7 +108,7 @@ function fakeDocument({ cookie = "", stylesheetHref = "" } = {}) {
     }
   });
 
-  return { document, documentElement, stylesheet, cookieWrites };
+  return { document, documentElement, stylesheet, cookieWrites, events };
 }
 
 test("BilibiliThemeSync resolves the browser color scheme", () => {
@@ -194,4 +203,69 @@ test("repeated dark theme synchronization preserves root attributes without writ
   BilibiliThemeSync.sync(document);
   assert.equal(writes.mock.callCount(), 1);
   assert.equal(documentElement.getAttribute(BILIBILI_DARK_PAGE_ATTR), "common");
+});
+
+test("theme changes notify Bilibili components once per change", (t) => {
+  const state = fakeDocument({
+    cookie: `${BILIBILI_THEME_COOKIE_NAME}=light`,
+    stylesheetHref:
+      "https://s1.hdslb.com/bfs/seed/jinkela/short/bili-theme/light.css"
+  });
+  const systemTheme = t.mock.method(
+    BilibiliThemeSync,
+    "systemTheme",
+    () => ThemeMode.DARK
+  );
+
+  BilibiliThemeSync.sync(state.document);
+  BilibiliThemeSync.sync(state.document);
+  assert.deepEqual(
+    state.events.map((event) => [event.type, event.detail]),
+    [[BILIBILI_THEME_CHANGE_EVENT, ThemeMode.DARK]]
+  );
+
+  systemTheme.mock.mockImplementation(() => ThemeMode.LIGHT);
+  BilibiliThemeSync.sync(state.document);
+  BilibiliThemeSync.sync(state.document);
+  assert.deepEqual(
+    state.events.map((event) => [event.type, event.detail]),
+    [
+      [BILIBILI_THEME_CHANGE_EVENT, ThemeMode.DARK],
+      [BILIBILI_THEME_CHANGE_EVENT, ThemeMode.LIGHT]
+    ]
+  );
+});
+
+test("matching theme state sends no Bilibili theme notification", (t) => {
+  const state = fakeDocument({
+    cookie: `${BILIBILI_THEME_COOKIE_NAME}=light`,
+    stylesheetHref:
+      "https://s1.hdslb.com/bfs/seed/jinkela/short/bili-theme/light.css"
+  });
+  t.mock.method(BilibiliThemeSync, "systemTheme", () => ThemeMode.LIGHT);
+
+  assert.equal(BilibiliThemeSync.sync(state.document), ThemeMode.LIGHT);
+  assert.deepEqual(state.events, []);
+  assert.deepEqual(state.cookieWrites, []);
+});
+
+test("theme notification rejects unsupported modes and missing windows", () => {
+  const state = fakeDocument();
+
+  assert.equal(BilibiliThemeSync.announceThemeChange(state.document, "sepia"), false);
+  assert.deepEqual(state.events, []);
+
+  state.document.defaultView = null;
+  assert.equal(
+    BilibiliThemeSync.announceThemeChange(state.document, ThemeMode.DARK),
+    false
+  );
+
+  assert.equal(
+    BilibiliThemeSync.announceThemeChange(
+      { defaultView: { dispatchEvent: () => true } },
+      ThemeMode.DARK
+    ),
+    false
+  );
 });

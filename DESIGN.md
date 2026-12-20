@@ -136,8 +136,11 @@ native theme controls with the browser color-scheme preference.
 
 Bibilili writes Bilibili's `theme_style` cookie, applies the native common-page
 dark marker when needed, and swaps Bilibili's CSS-map stylesheet between its
-light and dark variants when the page exposes that link. Appearance state stays
-in Bilibili's native theme system.
+light and dark variants when the page exposes that link. When any of these
+controls changes, Bibilili dispatches Bilibili's `global.themeChange` window
+event with the new mode, as Bilibili's header does. Mounted comment components
+read the theme cookie only once, so they rely on this event to restyle their
+tags and badges. Appearance state stays in Bilibili's native theme system.
 
 Extension-owned layout surfaces consume Bilibili CSS variables for backgrounds,
 borders, text, and controls. Static fallbacks cover missing native variables.
