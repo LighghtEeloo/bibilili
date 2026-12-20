@@ -1025,5 +1025,4 @@ fn job_state_is_active_matches_contract() {
     assert!(JobState::Merging.is_active());
     assert!(!JobState::Completed.is_active());
     assert!(!JobState::Failed.is_active());
-    assert!(!JobState::Canceled.is_active());
 }

@@ -135,7 +135,6 @@ impl JobQueue {
                 JobState::Queued => queued.push(job.record.clone()),
                 JobState::Failed => failed.push(job.record.clone()),
                 JobState::Completed => completed.push(job.record.clone()),
-                JobState::Canceled => {}
             }
         }
 
@@ -474,7 +473,7 @@ fn run_single_job(shared: &Arc<QueueShared>, stored: StoredJob, control: Arc<Job
             companions: Companions::default(),
         };
 
-        let committed = commit_staged_entry(
+        let entry_id = commit_staged_entry(
             &cache_dir,
             &staging_dir,
             &identity,
@@ -484,7 +483,7 @@ fn run_single_job(shared: &Arc<QueueShared>, stored: StoredJob, control: Arc<Job
         )?;
 
         Ok(CompletedJobInfo {
-            entry_id: committed.entry_id,
+            entry_id,
             actual_quality: artifact.actual_quality,
             quality_note: artifact.quality_note,
             title: artifact.title,
@@ -578,8 +577,6 @@ fn load_and_recover_jobs(data_dir: &Path) -> Result<Vec<StoredJob>, ApiError> {
         Ok(list) => list,
         Err(_) => return Ok(Vec::new()),
     };
-
-    jobs.retain(|j| j.record.state != JobState::Canceled);
 
     // On restart, resume interrupted jobs from staged files; never auto-retry failed jobs.
     let now = now_rfc3339();

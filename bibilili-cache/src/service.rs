@@ -130,28 +130,33 @@ where
     );
 
     while let Some(arg) = iter.next() {
-        if arg == "--port" {
-            if !supports_port {
-                return Err("--port is not supported for this command".to_string());
+        let (flag, inline_val) = match arg.split_once('=') {
+            Some((k, v)) => (k, Some(v)),
+            None => (arg.as_str(), None),
+        };
+        match flag {
+            "--port" => {
+                if !supports_port {
+                    return Err("--port is not supported for this command".to_string());
+                }
+                let raw = match inline_val {
+                    Some(v) => v.to_string(),
+                    None => iter
+                        .next()
+                        .ok_or_else(|| "--port requires a port number".to_string())?,
+                };
+                port = parse_port(&raw)?;
             }
-            let raw = iter
-                .next()
-                .ok_or_else(|| "--port requires a port number".to_string())?;
-            port = parse_port(&raw)?;
-        } else if let Some(raw) = arg.strip_prefix("--port=") {
-            if !supports_port {
-                return Err("--port is not supported for this command".to_string());
+            "--data-dir" => {
+                let raw = match inline_val {
+                    Some(v) => v.to_string(),
+                    None => iter
+                        .next()
+                        .ok_or_else(|| "--data-dir requires a directory path".to_string())?,
+                };
+                data_dir = validate_data_dir(&raw)?;
             }
-            port = parse_port(raw)?;
-        } else if arg == "--data-dir" {
-            let raw = iter
-                .next()
-                .ok_or_else(|| "--data-dir requires a directory path".to_string())?;
-            data_dir = validate_data_dir(&raw)?;
-        } else if let Some(raw) = arg.strip_prefix("--data-dir=") {
-            data_dir = validate_data_dir(raw)?;
-        } else {
-            return Err(format!("unknown argument: {arg}"));
+            _ => return Err(format!("unknown argument: {arg}")),
         }
     }
 
@@ -195,29 +200,14 @@ fn absolutize_path(path: &Path) -> PathBuf {
 
 /// Returns the fixed per-user binary installation path for the current OS.
 pub fn installed_binary_path() -> Result<PathBuf, String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
-        let home = home_dir().ok_or_else(|| "HOME is not set".to_string())?;
-        Ok(home
-            .join("Library")
-            .join("Application Support")
-            .join("BibililiCache")
-            .join("bin")
-            .join("bibilili-cache"))
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        let base = std::env::var("LOCALAPPDATA")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-            .map(PathBuf::from)
-            .or_else(|| home_dir().map(|h| h.join("AppData").join("Local")))
-            .ok_or_else(|| "LOCALAPPDATA and USERPROFILE are not set".to_string())?;
-        Ok(base
-            .join("BibililiCache")
-            .join("bin")
-            .join("bibilili-cache.exe"))
+        let bin_name = if cfg!(target_os = "windows") {
+            "bibilili-cache.exe"
+        } else {
+            "bibilili-cache"
+        };
+        Ok(crate::config::platform_app_dir()?.join("bin").join(bin_name))
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -268,17 +258,17 @@ pub fn install_binary(src_exe: &Path, dest_exe: &Path) -> Result<bool, String> {
                 dest_exe.display()
             ));
         }
-    }
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(dest_exe, fs::Permissions::from_mode(0o755)).map_err(|e| {
-            format!(
-                "failed to set permissions on {}: {e}",
-                dest_exe.display()
-            )
-        })?;
+    } else {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(dest_exe, fs::Permissions::from_mode(0o755)).map_err(|e| {
+                format!(
+                    "failed to set permissions on {}: {e}",
+                    dest_exe.display()
+                )
+            })?;
+        }
     }
 
     Ok(!already_same)

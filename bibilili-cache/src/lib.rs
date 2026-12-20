@@ -99,39 +99,37 @@ impl AppState {
                     "cache folder is unavailable",
                 ))
             }
-            Readiness::Ready | Readiness::Unauthorized => {}
+            Readiness::Ready => {}
         }
         self.queue.enqueue(req)
     }
 
+    fn cache_dir(&self) -> PathBuf {
+        self.config.read().unwrap().cache_dir_path()
+    }
+
     pub fn entries(&self) -> Result<Vec<CacheEntry>, ApiError> {
-        let cache_dir = self.config.read().unwrap().cache_dir_path();
-        entries::scan_entries(&cache_dir)
+        entries::scan_entries(&self.cache_dir())
     }
 
     pub fn open_entry(&self, entry_id: &str) -> Result<(), ApiError> {
-        let cache_dir = self.config.read().unwrap().cache_dir_path();
-        entries::open_entry(&cache_dir, entry_id)
+        entries::open_entry(&self.cache_dir(), entry_id)
     }
 
     pub fn reveal_entry(&self, entry_id: &str) -> Result<(), ApiError> {
-        let cache_dir = self.config.read().unwrap().cache_dir_path();
-        entries::reveal_entry(&cache_dir, entry_id)
+        entries::reveal_entry(&self.cache_dir(), entry_id)
     }
 
     pub fn delete_entry(&self, entry_id: &str) -> Result<(), ApiError> {
-        let cache_dir = self.config.read().unwrap().cache_dir_path();
-        entries::delete_entry(&cache_dir, entry_id)
+        entries::delete_entry(&self.cache_dir(), entry_id)
     }
 
     pub fn reveal_folder(&self) -> Result<(), ApiError> {
-        let cache_dir = self.config.read().unwrap().cache_dir_path();
-        entries::reveal_folder(&cache_dir)
+        entries::reveal_folder(&self.cache_dir())
     }
 
     pub fn clear_temp(&self) -> Result<usize, ApiError> {
-        let cache_dir = self.config.read().unwrap().cache_dir_path();
         let active = self.queue.active_job_ids();
-        storage::clear_temp(&cache_dir, &active)
+        storage::clear_temp(&self.cache_dir(), &active)
     }
 }

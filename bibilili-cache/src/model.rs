@@ -8,10 +8,9 @@ pub const RECORD_SCHEMA_VERSION: u32 = 1;
 
 static JOB_SEQ: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Readiness {
-    Unauthorized,
     MissingDownloader,
     MissingFfmpeg,
     CacheFolderUnavailable,
@@ -80,7 +79,6 @@ pub enum JobState {
     Merging,
     Completed,
     Failed,
-    Canceled,
 }
 
 impl JobState {
@@ -302,7 +300,7 @@ impl WatchIdentity {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolInfo {
     pub name: String,
@@ -310,7 +308,7 @@ pub struct ToolInfo {
     pub version: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolsStatus {
     pub downloader: ToolInfo,
@@ -328,7 +326,7 @@ pub struct LoginConfig {
     pub cookies_file: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoginStatus {
     pub mode: LoginMode,
@@ -337,7 +335,7 @@ pub struct LoginStatus {
     pub error: Option<ErrorPayload>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StatusResponse {
     pub service_version: String,
@@ -350,7 +348,7 @@ pub struct StatusResponse {
     pub active_jobs: usize,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigPatch {
     pub cache_dir: Option<String>,
@@ -449,7 +447,7 @@ pub struct CacheRecord {
     pub companions: Companions,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CacheEntry {
     pub id: String,
@@ -472,6 +470,16 @@ pub struct CacheEntry {
     pub record_filename: Option<String>,
     pub media_path: String,
     pub companions: Companions,
+}
+
+impl CacheEntry {
+    /// Iterates over the media file, optional `.bibilili.json` record, and companion filenames.
+    pub fn associated_filenames(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.media_filename.as_str())
+            .chain(self.record_filename.as_deref())
+            .chain(self.companions.subtitles.iter().map(String::as_str))
+            .chain(self.companions.cover.as_deref())
+    }
 }
 
 /// Generates a unique job ID matching `^[A-Za-z0-9._-]+$`.

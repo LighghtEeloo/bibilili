@@ -214,15 +214,8 @@ pub struct StagedFiles {
     pub cover_path: Option<PathBuf>,
 }
 
-#[derive(Debug, Clone)]
-pub struct CommittedEntry {
-    pub entry_id: String,
-    pub media_filename: String,
-    pub record_filename: String,
-}
-
 /// Atomically moves a completed staged entry (media + `.bibilili.json` + companions)
-/// from `.incoming/<job-id>` into `cache_dir`.
+/// from `.incoming/<job-id>` into `cache_dir` and returns the committed entry ID.
 ///
 /// When `recache` is true, any previous recognized entry matching `(watchId, page)` stays
 /// intact until the new files are moved into place, and only stale files from the old entry
@@ -234,7 +227,7 @@ pub fn commit_staged_entry(
     staged: &StagedFiles,
     mut record: CacheRecord,
     recache: bool,
-) -> Result<CommittedEntry, ApiError> {
+) -> Result<String, ApiError> {
     ensure_cache_dir(cache_dir)?;
 
     let previous_entries = if recache {
@@ -250,19 +243,11 @@ pub fn commit_staged_entry(
         Vec::new()
     };
 
-    let mut replaceable_names: HashSet<String> = HashSet::new();
-    for old in &previous_entries {
-        replaceable_names.insert(old.media_filename.clone());
-        if let Some(ref rf) = old.record_filename {
-            replaceable_names.insert(rf.clone());
-        }
-        for sub in &old.companions.subtitles {
-            replaceable_names.insert(sub.clone());
-        }
-        if let Some(ref cov) = old.companions.cover {
-            replaceable_names.insert(cov.clone());
-        }
-    }
+    let replaceable_names: HashSet<String> = previous_entries
+        .iter()
+        .flat_map(|old| old.associated_filenames())
+        .map(str::to_owned)
+        .collect();
 
     let base_candidate = format_entry_basename(&record.title, identity, &record.actual_quality);
     let media_ext = staged.media_ext.trim_start_matches('.').to_ascii_lowercase();
@@ -335,11 +320,7 @@ pub fn commit_staged_entry(
 
     let _ = fs::remove_dir_all(staging_dir);
 
-    Ok(CommittedEntry {
-        entry_id: entry_id_for_filename(&media_filename),
-        media_filename,
-        record_filename,
-    })
+    Ok(entry_id_for_filename(&media_filename))
 }
 
 fn pick_available_basename(
@@ -456,7 +437,9 @@ mod tests {
             companions: Companions::default(),
         };
 
-        let first = commit_staged_entry(
+        let first_media = "[Sample Video] [BV1xx411c7mD] [P1] [720P].mp4";
+        let first_record = "[Sample Video] [BV1xx411c7mD] [P1] [720P].bibilili.json";
+        let first_id = commit_staged_entry(
             &root,
             &stage1,
             &id,
@@ -475,15 +458,15 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(first.media_filename, "[Sample Video] [BV1xx411c7mD] [P1] [720P].mp4");
-        assert!(root.join(&first.media_filename).exists());
+        assert_eq!(first_id, entry_id_for_filename(first_media));
+        assert!(root.join(first_media).exists());
         assert!(!stage1.exists());
 
         // Now stage a 1080P recache; while staged, old 720P remains intact.
         let stage2 = ensure_staging_dir(&root, "job-2").unwrap();
         let m2 = stage2.join("media.mkv");
         fs::write(&m2, b"video-1080p").unwrap();
-        assert!(root.join(&first.media_filename).exists());
+        assert!(root.join(first_media).exists());
 
         let rec2 = CacheRecord {
             schema_version: 1,
@@ -505,7 +488,9 @@ mod tests {
             companions: Companions::default(),
         };
 
-        let second = commit_staged_entry(
+        let second_media = "[Sample Video] [BV1xx411c7mD] [P1] [1080P].mkv";
+        let second_record = "[Sample Video] [BV1xx411c7mD] [P1] [1080P].bibilili.json";
+        let second_id = commit_staged_entry(
             &root,
             &stage2,
             &id,
@@ -520,12 +505,12 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(second.media_filename, "[Sample Video] [BV1xx411c7mD] [P1] [1080P].mkv");
-        assert!(root.join(&second.media_filename).exists());
-        assert!(root.join(&second.record_filename).exists());
+        assert_eq!(second_id, entry_id_for_filename(second_media));
+        assert!(root.join(second_media).exists());
+        assert!(root.join(second_record).exists());
         // Old 720P media, record, and companions were cleaned up after new entry succeeded.
-        assert!(!root.join(&first.media_filename).exists());
-        assert!(!root.join(&first.record_filename).exists());
+        assert!(!root.join(first_media).exists());
+        assert!(!root.join(first_record).exists());
         assert!(!root
             .join("[Sample Video] [BV1xx411c7mD] [P1] [720P].zh-Hans.srt")
             .exists());

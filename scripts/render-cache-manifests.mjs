@@ -72,7 +72,7 @@ export function validateLicense(license) {
   if (!trimmed) {
     return null;
   }
-  if (CONTROL_CHAR_RE.test(trimmed) || !LICENSE_RE.test(trimmed)) {
+  if (!LICENSE_RE.test(trimmed)) {
     throw new Error(`Invalid license identifier: ${trimmed}`);
   }
   return trimmed;
@@ -243,12 +243,27 @@ export function escapeShellSingleQuoted(value) {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-/** Render the Homebrew formula (`Formula/bibilili-cache.rb`). */
-export function renderHomebrewFormula({ version, tag, checksums, license = null }) {
+function normalizeManifestInputs({ version, tag, checksums, license = null }) {
   const validVersion = validateVersion(version);
-  const validTag = validateTag(tag, validVersion);
-  const validChecksums = validateChecksums(checksums);
-  const validLicense = validateLicense(license);
+  if (typeof tag !== 'string' || tag !== `cache-v${validVersion}`) {
+    throw new Error(`Release tag "${String(tag)}" must equal "cache-v${validVersion}".`);
+  }
+  return {
+    version: validVersion,
+    tag,
+    checksums: validateChecksums(checksums),
+    license: validateLicense(license),
+  };
+}
+
+/** Render the Homebrew formula (`Formula/bibilili-cache.rb`). */
+export function renderHomebrewFormula(input) {
+  const {
+    version: validVersion,
+    tag: validTag,
+    checksums: validChecksums,
+    license: validLicense,
+  } = normalizeManifestInputs(input);
 
   const lines = [
     'class BibililiCache < Formula',
@@ -321,11 +336,13 @@ export function renderHomebrewFormula({ version, tag, checksums, license = null 
 }
 
 /** Render the Winget 1.9.0 multi-file manifest set for `LighghtEeloo.BibililiCache`. */
-export function renderWingetManifests({ version, tag, checksums, license = null }) {
-  const validVersion = validateVersion(version);
-  const validTag = validateTag(tag, validVersion);
-  const validChecksums = validateChecksums(checksums);
-  const explicitLicense = validateLicense(license);
+export function renderWingetManifests(input) {
+  const {
+    version: validVersion,
+    tag: validTag,
+    checksums: validChecksums,
+    license: explicitLicense,
+  } = normalizeManifestInputs(input);
   const validLicense = explicitLicense ?? WINGET_DEFAULT_LICENSE;
 
   const windowsUrl = releaseAssetUrl(validTag, validVersion, 'x86_64-pc-windows-msvc');
@@ -426,11 +443,14 @@ export function renderAurService() {
 }
 
 /** Render Arch AUR `PKGBUILD`, `.SRCINFO`, and `bibilili-cache.service` with synchronized checksums. */
-export function renderAurFiles({ version, tag, checksums, license = null }) {
-  const validVersion = validateVersion(version);
-  const validTag = validateTag(tag, validVersion);
-  const validChecksums = validateChecksums(checksums);
-  const validLicense = validateLicense(license) ?? AUR_DEFAULT_LICENSE;
+export function renderAurFiles(input) {
+  const {
+    version: validVersion,
+    tag: validTag,
+    checksums: validChecksums,
+    license: explicitLicense,
+  } = normalizeManifestInputs(input);
+  const validLicense = explicitLicense ?? AUR_DEFAULT_LICENSE;
 
   const pkgver = validVersion.replaceAll('-', '_');
   const service = renderAurService();
@@ -495,10 +515,11 @@ export function renderAurFiles({ version, tag, checksums, license = null }) {
 }
 
 /** Render all platform manifests as a map of relative output paths to UTF-8 contents. */
-export function renderAllManifests({ version, tag, checksums, license = null }) {
-  const formula = renderHomebrewFormula({ version, tag, checksums, license });
-  const winget = renderWingetManifests({ version, tag, checksums, license });
-  const aur = renderAurFiles({ version, tag, checksums, license });
+export function renderAllManifests(input) {
+  const normalized = normalizeManifestInputs(input);
+  const formula = renderHomebrewFormula(normalized);
+  const winget = renderWingetManifests(normalized);
+  const aur = renderAurFiles(normalized);
 
   const files = {
     'homebrew/Formula/bibilili-cache.rb': formula,

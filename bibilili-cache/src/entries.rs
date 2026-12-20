@@ -185,20 +185,11 @@ pub fn reveal_entry(cache_dir: &Path, entry_id: &str) -> Result<(), ApiError> {
 pub fn delete_entry(cache_dir: &Path, entry_id: &str) -> Result<(), ApiError> {
     let entry = resolve_entry(cache_dir, entry_id)?;
 
-    let mut targets = vec![entry.media_filename];
-    if let Some(rec) = entry.record_filename {
-        targets.push(rec);
-    }
-    targets.extend(entry.companions.subtitles);
-    if let Some(cover) = entry.companions.cover {
-        targets.push(cover);
-    }
-
-    for name in targets {
-        if !is_safe_direct_filename(&name) {
+    for name in entry.associated_filenames() {
+        if !is_safe_direct_filename(name) {
             continue;
         }
-        let path = cache_dir.join(&name);
+        let path = cache_dir.join(name);
         if !path.exists() {
             continue;
         }

@@ -71,14 +71,12 @@ impl ServiceConfig {
         }
 
         if let Some(raw_dir) = patch.cache_dir {
-            let trimmed = raw_dir.trim();
-            if !is_safe_arg_value(trimmed) {
-                return Err(ApiError::invalid_request("invalid cacheDir"));
-            }
-            let expanded = expand_tilde(trimmed);
-            if !expanded.is_absolute() {
-                return Err(ApiError::invalid_request("cacheDir must be an absolute path"));
-            }
+            let expanded = resolve_safe_absolute_path(
+                raw_dir.trim(),
+                "invalid cacheDir",
+                "cacheDir must be an absolute path",
+            )
+            .map_err(ApiError::invalid_request)?;
             self.cache_dir = expanded.to_string_lossy().into_owned();
         }
 
@@ -107,26 +105,36 @@ pub fn default_cache_dir() -> PathBuf {
     }
 }
 
-pub fn default_data_dir() -> PathBuf {
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) fn platform_app_dir() -> Result<PathBuf, &'static str> {
     #[cfg(target_os = "macos")]
     {
-        if let Some(home) = home_dir() {
-            return home
-                .join("Library")
-                .join("Application Support")
-                .join("BibililiCache");
-        }
+        home_dir()
+            .map(|home| {
+                home.join("Library")
+                    .join("Application Support")
+                    .join("BibililiCache")
+            })
+            .ok_or("HOME is not set")
     }
 
     #[cfg(target_os = "windows")]
     {
-        if let Ok(local) = std::env::var("LOCALAPPDATA") {
-            if !local.trim().is_empty() {
-                return PathBuf::from(local).join("BibililiCache");
-            }
-        }
-        if let Some(home) = home_dir() {
-            return home.join("AppData").join("Local").join("BibililiCache");
+        std::env::var("LOCALAPPDATA")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .map(PathBuf::from)
+            .or_else(|| home_dir().map(|h| h.join("AppData").join("Local")))
+            .map(|base| base.join("BibililiCache"))
+            .ok_or("LOCALAPPDATA and USERPROFILE are not set")
+    }
+}
+
+pub fn default_data_dir() -> PathBuf {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        if let Ok(dir) = platform_app_dir() {
+            return dir;
         }
     }
 
@@ -236,6 +244,28 @@ fn is_safe_arg_value(val: &str) -> bool {
         && !val.contains('\r')
 }
 
+fn resolve_safe_absolute_path(
+    raw: &str,
+    unsafe_msg: &'static str,
+    relative_msg: &'static str,
+) -> Result<PathBuf, &'static str> {
+    if !is_safe_arg_value(raw) {
+        return Err(unsafe_msg);
+    }
+    let expanded = expand_tilde(raw);
+    if !expanded.is_absolute() {
+        return Err(relative_msg);
+    }
+    Ok(expanded)
+}
+
+fn cookie_error_payload(detail: impl Into<String>) -> ErrorPayload {
+    ErrorPayload {
+        code: ErrorCode::CookieSourceError,
+        detail: Some(detail.into()),
+    }
+}
+
 /// Validates and normalizes `LoginConfig` to reject unsafe downloader arguments.
 pub fn normalize_and_validate_login(login: LoginConfig) -> Result<LoginConfig, ApiError> {
     let browser = login
@@ -248,15 +278,12 @@ pub fn normalize_and_validate_login(login: LoginConfig) -> Result<LoginConfig, A
         .filter(|s| !s.is_empty())
     {
         Some(raw) => {
-            if !is_safe_arg_value(&raw) {
-                return Err(ApiError::cookie_source_error("invalid cookies file path"));
-            }
-            let expanded = expand_tilde(&raw);
-            if !expanded.is_absolute() {
-                return Err(ApiError::cookie_source_error(
-                    "cookiesFile must be an absolute path",
-                ));
-            }
+            let expanded = resolve_safe_absolute_path(
+                &raw,
+                "invalid cookies file path",
+                "cookiesFile must be an absolute path",
+            )
+            .map_err(ApiError::cookie_source_error)?;
             Some(expanded.to_string_lossy().into_owned())
         }
         None => None,
@@ -310,51 +337,32 @@ pub fn evaluate_login_status(login: &LoginConfig) -> LoginStatus {
     let error = match login.mode {
         LoginMode::None => None,
         LoginMode::Browser => match login.browser.as_deref() {
-            None | Some("") => Some(ErrorPayload {
-                code: ErrorCode::CookieSourceError,
-                detail: Some("browser profile is required when login mode is browser".into()),
-            }),
+            None | Some("") => Some(cookie_error_payload(
+                "browser profile is required when login mode is browser",
+            )),
             Some(spec) => validate_browser_spec(spec).err().map(|e| e.payload),
         },
         LoginMode::CookiesFile => match login.cookies_file.as_deref() {
-            None | Some("") => Some(ErrorPayload {
-                code: ErrorCode::CookieSourceError,
-                detail: Some("cookies file path is required".into()),
-            }),
-            Some(path_str) => {
-                if !is_safe_arg_value(path_str) {
-                    Some(ErrorPayload {
-                        code: ErrorCode::CookieSourceError,
-                        detail: Some("invalid cookies file path".into()),
-                    })
-                } else {
-                    let path = expand_tilde(path_str);
-                    if !path.is_absolute() {
-                        Some(ErrorPayload {
-                            code: ErrorCode::CookieSourceError,
-                            detail: Some("cookiesFile must be an absolute path".into()),
-                        })
-                    } else {
-                        match fs::metadata(&path) {
-                            Ok(meta) if meta.is_file() => match fs::File::open(&path) {
-                                Ok(_) => None,
-                                Err(e) => Some(ErrorPayload {
-                                    code: ErrorCode::CookieSourceError,
-                                    detail: Some(format!("cookies file is not readable: {e}")),
-                                }),
-                            },
-                            Ok(_) => Some(ErrorPayload {
-                                code: ErrorCode::CookieSourceError,
-                                detail: Some("cookies path must point to a regular file".into()),
-                            }),
-                            Err(_) => Some(ErrorPayload {
-                                code: ErrorCode::CookieSourceError,
-                                detail: Some("cookies file not found".into()),
-                            }),
-                        }
-                    }
-                }
-            }
+            None | Some("") => Some(cookie_error_payload("cookies file path is required")),
+            Some(path_str) => match resolve_safe_absolute_path(
+                path_str,
+                "invalid cookies file path",
+                "cookiesFile must be an absolute path",
+            ) {
+                Err(msg) => Some(cookie_error_payload(msg)),
+                Ok(path) => match fs::metadata(&path) {
+                    Ok(meta) if meta.is_file() => match fs::File::open(&path) {
+                        Ok(_) => None,
+                        Err(e) => Some(cookie_error_payload(format!(
+                            "cookies file is not readable: {e}"
+                        ))),
+                    },
+                    Ok(_) => Some(cookie_error_payload(
+                        "cookies path must point to a regular file",
+                    )),
+                    Err(_) => Some(cookie_error_payload("cookies file not found")),
+                },
+            },
         },
     };
 

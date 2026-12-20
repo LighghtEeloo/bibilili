@@ -2,7 +2,7 @@ use crate::config::evaluate_login_status;
 use crate::model::{
     ApiError, Container, ErrorCode, LoginConfig, LoginMode, Quality, ToolInfo, WatchIdentity,
 };
-use crate::storage::{StagedFiles, StagedSubtitle, MEDIA_EXTENSIONS};
+use crate::storage::{StagedFiles, StagedSubtitle, MEDIA_EXTENSIONS, RECORD_SUFFIX};
 use serde::Deserialize;
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -73,11 +73,6 @@ impl JobControl {
     }
 
     pub fn attach_child(&self, mut child: Child) -> bool {
-        if self.is_stopped() {
-            let _ = child.kill();
-            let _ = child.wait();
-            return false;
-        }
         let mut guard = self.active_child.lock().unwrap();
         if self.is_stopped() {
             let _ = child.kill();
@@ -689,7 +684,7 @@ fn collect_staged_files(
         if name.ends_with(".info.json")
             || name.ends_with(".part")
             || name.ends_with(".ytdl")
-            || name.ends_with(".bibilili.json")
+            || name.ends_with(RECORD_SUFFIX)
         {
             continue;
         }
