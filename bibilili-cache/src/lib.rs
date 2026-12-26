@@ -3,6 +3,7 @@ pub mod downloader;
 pub mod entries;
 pub mod http;
 pub mod model;
+mod profiles;
 pub mod queue;
 pub mod service;
 pub mod storage;

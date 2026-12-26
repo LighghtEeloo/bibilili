@@ -329,6 +329,16 @@ fn http_auth_and_no_cors_headers() {
     assert!(!headers.contains_key("access-control-allow-origin"));
 
     // Wrong token -> 401.
+    let (status, _, body) = srv.request(
+        "GET",
+        "/api/v1/browser-profiles",
+        Some("Bearer wrong"),
+        None,
+    );
+    assert_eq!(status, 401);
+    assert_eq!(body["error"]["code"], "unauthorized");
+    assert!(body.get("profiles").is_none());
+
     let (status, _, body) = srv.request("GET", "/api/v1/status", Some("Bearer wrong"), None);
     assert_eq!(status, 401);
     assert_eq!(body["error"]["code"], "unauthorized");

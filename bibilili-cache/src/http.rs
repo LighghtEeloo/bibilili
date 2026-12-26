@@ -183,6 +183,9 @@ fn dispatch(req: &ParsedRequest, state: &AppState) -> Result<Vec<u8>, ApiError> 
 
     match (req.method.as_str(), segments.as_slice()) {
         ("GET", ["api", "v1", "status"]) => to_json_bytes(&state.status()),
+        ("GET", ["api", "v1", "browser-profiles"]) => to_json_bytes(&serde_json::json!({
+            "profiles": crate::profiles::discover(),
+        })),
         ("PATCH", ["api", "v1", "config"]) => {
             let patch: ConfigPatch = parse_json_body(&req.body)?;
             to_json_bytes(&state.update_config(patch)?)
