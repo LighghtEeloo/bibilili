@@ -71,7 +71,9 @@ to pair. Idle watch pages make no local-cache requests.
 
 For signed-in downloads, choose **Browser profile** in **Settings → Cache**.
 The extension preselects the current browser when recognized. Choose a profile
-from the standard Chrome, Edge, Brave, or Firefox locations, then choose **Apply**.
+from the standard Chrome, Edge, Brave, Vivaldi, or Firefox locations, then choose **Apply**.
+On macOS, the paired service can identify the browser making the request even if
+it reports another brand. You can always select the browser yourself.
 **Automatic** lets yt-dlp pick a profile, which may differ from your current one.
 **Enter manually** accepts other supported browser specifications.
 

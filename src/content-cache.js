@@ -1055,18 +1055,20 @@
   }
 
   const BROWSER_NAMES = new Map([
-    ["chrome", "Google Chrome"], ["edge", "Microsoft Edge"], ["brave", "Brave"], ["firefox", "Firefox"]
+    ["chrome", "Google Chrome"], ["edge", "Microsoft Edge"], ["brave", "Brave"],
+    ["vivaldi", "Vivaldi"], ["firefox", "Firefox"]
   ]);
 
   /** Best-effort identification only. Chromium derivatives can share Chrome’s user agent. */
   function detectCacheBrowser(navigator) {
     const ua = navigator?.userAgent ?? "";
     const brands = navigator?.userAgentData?.brands?.map(({ brand }) => brand) ?? [];
+    if (brands.includes("Vivaldi") || /Vivaldi\//u.test(ua)) return "vivaldi";
     if (/Firefox\//u.test(ua)) return "firefox";
     if (brands.includes("Microsoft Edge") || /Edg\//u.test(ua)) return "edge";
     if (brands.includes("Brave") || typeof navigator?.brave?.isBrave === "function") return "brave";
     if (brands.includes("Google Chrome")) return "chrome";
-    if (!brands.length && /Chrome\//u.test(ua) && !/(?:OPR|Vivaldi|Chromium)\//u.test(ua)) return "chrome";
+    if (!brands.length && /Chrome\//u.test(ua) && !/(?:OPR|Chromium)\//u.test(ua)) return "chrome";
     return "";
   }
 
@@ -1079,24 +1081,25 @@
       const root = this.host.attachShadow({ mode: "closed" });
       this.profiles = [];
       this.current = detectCacheBrowser(doc.defaultView?.navigator);
+      this.edited = false;
+      const edit = () => {
+        this.edited = true;
+        onEdit();
+      };
       this.browser = selectRow(doc, labels, "cacheBrowser", UiMessage.CACHE_LOGIN_BROWSER_SELECT, [
         { kind: "", message: UiMessage.CACHE_LOGIN_BROWSER_PROMPT },
         ...[...BROWSER_NAMES.keys()].map((kind) => ({ kind })),
         { kind: "manual", message: UiMessage.CACHE_LOGIN_MANUAL }
       ], (browser) => {
         if (browser === "manual") this.manual.input.value = this.value;
-        this.editingManual = browser === "manual";
         this.showBrowser(browser);
-        onEdit();
+        edit();
       });
       this.profile = selectRow(doc, labels, "cacheProfile", UiMessage.CACHE_LOGIN_PROFILE_LABEL, [
         { kind: "", message: UiMessage.CACHE_LOGIN_PROFILE_AUTO }
-      ], onEdit);
+      ], edit);
       this.manual = inputRow(doc, labels, "cacheLoginBrowser", UiMessage.CACHE_LOGIN_BROWSER_LABEL,
-        "text", "bibilili-cache-input", () => {
-          this.editingManual = true;
-          onEdit();
-        });
+        "text", "bibilili-cache-input", edit);
       this.browser.select.firstChild.disabled = true;
       this.autoOption = this.profile.select.firstChild;
       for (const field of [this.browser, this.profile, this.manual]) {
@@ -1125,7 +1128,6 @@
 
     /** Bare browser IDs delegate profile selection to yt-dlp. Keep unavailable specs intact. */
     restore(spec) {
-      this.editingManual = false;
       if (!spec || BROWSER_NAMES.has(spec)) {
         this.showBrowser(spec || this.current);
         return;
@@ -1138,12 +1140,19 @@
       }
     }
 
-    /** @param {BrowserProfile[]} profiles */
-    setProfiles(profiles) {
-      const spec = this.value;
+    /**
+     * The service can identify a masked browser from the requesting process. A late result
+     * may update the current-browser label, but never replaces a saved or edited choice.
+     * @param {BrowserProfile[]} profiles
+     * @param {string | null} currentBrowser
+     * @param {string | null} savedSpec
+     */
+    setProfiles(profiles, currentBrowser, savedSpec) {
+      if (BROWSER_NAMES.has(currentBrowser)) this.current = currentBrowser;
       this.profiles = profiles.filter((item) => BROWSER_NAMES.has(item?.browser) &&
         typeof item.profile === "string" && item.profile && typeof item.name === "string");
-      if (!this.editingManual) this.restore(spec);
+      if (this.edited && this.selectedBrowser === "manual") return;
+      this.restore(this.edited ? this.value : savedSpec);
     }
 
     showBrowser(browser, profile = "") {
@@ -1368,8 +1377,10 @@
     }
 
     syncLoginDirtyState(language) {
+      const awaitingDefault = this.profileHintKey === UiMessage.CACHE_LOGIN_SCANNING &&
+        !this.picker.edited && !this.controller.status?.login?.browser;
       this.loginSaveButton.disabled = !this.controller.isConnected || this.savingLogin ||
-        (this.loginModeSelect.value === CacheLoginMode.BROWSER && !this.picker.value);
+        (this.loginModeSelect.value === CacheLoginMode.BROWSER && (!this.picker.value || awaitingDefault));
       setActionEmphasis(this.loginSaveButton, this.loginDirty);
       const loginError = !this.loginFeedback?.ok && this.loginFeedback?.error
         ? this.loginFeedback.error
@@ -1503,7 +1514,9 @@
       const response = await this.controller.browserProfiles();
       if (request !== this.profileRequest || request.seq !== this.controller.retestSeq) return;
       const profiles = response?.ok && Array.isArray(response.data?.profiles) ? response.data.profiles : null;
-      this.picker.setProfiles(profiles ?? []);
+      this.picker.setProfiles(profiles ?? [], response?.ok ? response.data?.currentBrowser : null,
+        this.controller.status?.login?.browser ?? null);
+      this.picker.localize(this.language);
       this.profileHintKey = profiles ? null : UiMessage.CACHE_LOGIN_SCAN_FAILED;
       this.syncLoginVisibility();
       this.loginDirty = this.computeLoginDirty();
@@ -1538,7 +1551,10 @@
       if (status?.login && !this.loginDirty && ![this.loginModeSelect, this.browserRow, this.cookiesFileInput].includes(this.document.activeElement)) {
         this.loginModeSelect.value = status.login.mode ?? CacheLoginMode.NONE;
         const spec = status.login.browser ?? "";
-        if (this.picker.value !== (spec || this.picker.current)) this.picker.restore(spec);
+        if (this.picker.value !== (spec || this.picker.current)) {
+          this.picker.edited = false;
+          this.picker.restore(spec);
+        }
         this.cookiesFileInput.value = status.login.cookiesFile ?? "";
       }
       this.syncLoginVisibility();

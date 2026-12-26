@@ -480,6 +480,8 @@ for (const [id, navigator] of [
   ["edge", { userAgentData: { brands: [{ brand: "Microsoft Edge" }] } }],
   ["brave", { userAgent: "Chrome/142.0", brave: { isBrave: async () => true } }],
   ["brave", { userAgentData: { brands: [{ brand: "Brave" }] } }],
+  ["vivaldi", { userAgentData: { brands: [{ brand: "Chromium" }, { brand: "Vivaldi" }] } }],
+  ["vivaldi", { userAgent: "Chrome/147.0 Safari/537.36 Vivaldi/8.3" }],
   ["firefox", { userAgent: "Gecko/20100101 Firefox/146.0" }]
 ]) {
   test(`browser login detects ${id} and saves Automatic with an empty list (${navigator.userAgent ?? "brands"})`, async (t) => {
@@ -506,6 +508,58 @@ for (const [id, navigator] of [
     assert.equal(view.loginDirty, false);
   });
 }
+
+test("the paired service identifies masked Vivaldi and saves the selected Vivaldi profile", async (t) => {
+  const { view, cacheController } = await profileSettings(t, (msg) => {
+    if (msg.payload?.path === profilePath) return { ok: true, data: {
+      currentBrowser: "vivaldi",
+      profiles: [...detectedProfiles, { browser: "vivaldi", profile: "Profile 2", name: "Personal" }]
+    } };
+  }, { userAgentData: { brands: [{ brand: "Google Chrome" }] } });
+  choose(view.loginModeSelect, CacheLoginMode.BROWSER);
+  assert.equal(view.loginSaveButton.disabled, true);
+  await flushAsync();
+  const { browser, profile } = view.picker;
+  assert.equal(view.picker.value, "vivaldi");
+  assert.equal(view.loginSaveButton.disabled, false);
+  assert.deepEqual(browser.select.children.filter((o) => o.textContent.includes("(current)")).map((o) => o.value), ["vivaldi"]);
+  assert.deepEqual(profile.select.children.map((o) => o.textContent), ["Automatic", "Personal (Profile 2)"]);
+  choose(profile.select, "Profile 2");
+  await view.handleLoginSave();
+  assert.equal(cacheController.status.login.browser, "vivaldi:Profile 2");
+});
+
+test("a delayed browser hint only relabels an explicit choice even with no profiles", async (t) => {
+  const pending = Promise.withResolvers();
+  const { view } = await profileSettings(t, (msg) => {
+    if (msg.payload?.path === profilePath) return pending.promise;
+  }, { userAgent: "Chrome/142.0" });
+  choose(view.loginModeSelect, CacheLoginMode.BROWSER);
+  choose(view.picker.browser.select, "edge");
+  pending.resolve({ ok: true, data: { profiles: [], currentBrowser: "vivaldi" } });
+  await flushAsync();
+  assert.equal(view.picker.current, "vivaldi");
+  assert.equal(view.picker.value, "edge");
+  assert.equal(view.loginSaveButton.disabled, false);
+});
+
+test("unrecognized process hints are ignored and saved browser choices take priority", async (t) => {
+  let currentBrowser = "unknown";
+  const { view, cacheController } = await profileSettings(t, (msg) => {
+    if (msg.payload?.path === "/api/v1/status") return { ok: true, data: readyStatus({
+      login: { mode: "browser", browser: "edge", cookiesFile: null }
+    }) };
+    if (msg.payload?.path === profilePath) return { ok: true, data: { profiles: [], currentBrowser } };
+  }, { userAgent: "Chrome/142.0" });
+  assert.equal(view.picker.current, "chrome");
+  assert.equal(view.picker.value, "edge");
+  currentBrowser = "vivaldi";
+  await cacheController.retest();
+  await flushAsync();
+  assert.equal(view.picker.current, "vivaldi");
+  assert.equal(view.picker.value, "edge");
+  assert.equal(view.loginDirty, false);
+});
 
 test("a late scan preserves manual edits and switching to an unlisted browser works", async (t) => {
   const pending = Promise.withResolvers();
@@ -537,7 +591,7 @@ test("browser login discovers on demand, filters profiles, and saves only the di
   choose(view.loginModeSelect, CacheLoginMode.BROWSER);
   await flushAsync();
   const { browser, profile, manual } = view.picker;
-  assert.deepEqual(browser.select.children.map((o) => o.value), ["", "chrome", "edge", "brave", "firefox", "manual"]);
+  assert.deepEqual(browser.select.children.map((o) => o.value), ["", "chrome", "edge", "brave", "vivaldi", "firefox", "manual"]);
   assert.equal(browser.select.value, "");
   assert.equal(manual.row.parentElement.hidden, true);
   assert.equal(view.loginSaveButton.disabled, true);
