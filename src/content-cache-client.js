@@ -189,6 +189,8 @@
     setPairing(pairing) { return this.send("setPairing", pairing); }
     /** @returns {Promise<CacheResponse>} */
     status() { return this.request("GET", "/api/v1/status"); }
+    /** @returns {Promise<CacheResponse>} */
+    browserProfiles() { return this.request("GET", "/api/v1/browser-profiles"); }
     /** @param {Record<string, unknown>} config @returns {Promise<CacheResponse>} */
     updateConfig(config) { return this.request("PATCH", "/api/v1/config", config); }
     /** @returns {Promise<CacheResponse>} */

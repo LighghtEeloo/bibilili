@@ -69,6 +69,12 @@ Cache is off by default: enable **Local cache** in **Settings → Features**
 (`http://127.0.0.1/*`) permission, then paste the token in **Settings → Cache**
 to pair. Idle watch pages make no local-cache requests.
 
+For signed-in downloads, choose **Browser profile** in **Settings → Cache**.
+Select a browser and the profile you use for Bilibili, then choose **Apply**.
+The paired service looks in standard Chrome, Edge, Brave, and Firefox locations.
+Use **Enter manually** for other supported browser specifications. If the list
+is unavailable, the manual field appears automatically.
+
 ## Privacy
 
 Bibilili sends requests only to Bilibili and, when Local Cache is used, the

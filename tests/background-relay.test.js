@@ -130,6 +130,7 @@ test("request strictly allowlists coupled HTTP method and cache service path pai
 
   const validRoutes = [
     ["GET", "/api/v1/status"],
+    ["GET", "/api/v1/browser-profiles"],
     ["PATCH", "/api/v1/config"],
     ["GET", "/api/v1/jobs"],
     ["POST", "/api/v1/jobs"],
@@ -150,6 +151,8 @@ test("request strictly allowlists coupled HTTP method and cache service path pai
 
   const invalidRequests = [
     { method: "DELETE", path: "/api/v1/status" },
+    { method: "POST", path: "/api/v1/browser-profiles" },
+    { method: "GET", path: "/api/v1/browser-profiles/chrome" },
     { method: "POST", path: "/api/v1/entries/entry_1" },
     { method: "GET", path: "/api/v1/entries/entry_1" },
     { method: "GET", path: "/api/v1/config" },

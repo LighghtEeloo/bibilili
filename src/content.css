@@ -3248,6 +3248,7 @@
   border-top: 1px solid var(--bibilili-border);
 }
 
+.bibilili-cache-picker::part(row),
 .bibilili-settings-row {
   display: flex;
   align-items: center;
@@ -3316,6 +3317,7 @@ label.bibilili-settings-row,
   visibility: visible;
 }
 
+.bibilili-cache-picker::part(select),
 .bibilili-settings-select {
   width: 180px;
   max-width: 65%;
@@ -3739,6 +3741,7 @@ label.bibilili-settings-row,
   margin: 4px 0 0; max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
 }
 
+.bibilili-cache-picker::part(input),
 .bibilili-cache-input {
   width: 220px; max-width: 65%; min-height: 30px; padding: 4px 8px;
   border: 1px solid var(--bibilili-button-border); border-radius: 5px;
@@ -3888,6 +3891,9 @@ label.bibilili-settings-row,
   }
 
   .bibilili-settings-row,
+  .bibilili-cache-picker::part(row),
+  .bibilili-cache-picker::part(select),
+  .bibilili-cache-picker::part(input),
   .bibilili-settings-placement,
   .bibilili-settings-select,
   .bibilili-settings-tab,

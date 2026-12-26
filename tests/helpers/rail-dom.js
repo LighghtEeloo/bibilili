@@ -66,6 +66,7 @@ class RailElement {
   getAttribute(name) { return this.attributes.get(name) ?? null; }
   removeAttribute(name) { this.attributes.delete(name); }
   focus() { this.ownerDocument.activeElement = this; }
+  attachShadow() { return new RailElement(this.ownerDocument, "#shadow-root"); }
 
   insertBefore(node, reference) {
     node.remove();

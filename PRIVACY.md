@@ -1,6 +1,6 @@
 # Bibilili Privacy Policy
 
-Effective date: December 17, 2026
+Effective date: December 26, 2026
 
 Bibilili is a browser extension for Bilibili watch pages. It rearranges the Bilibili player, comments, and video lists into a transformed viewing layout.
 
@@ -20,6 +20,8 @@ When the user asks for it, Bibilili changes the user's Bilibili account data thr
 Bibilili reads Bilibili's CSRF cookie to authorize these account changes and reads Bilibili's language markers to choose the interface language. It sets Bilibili's `theme_style` cookie to match the browser's light or dark color scheme.
 
 Local Cache is off by default and requests optional host access to `http://127.0.0.1/*` only when the user turns Local cache on in Settings. When enabled and the user opens Local Cache controls or runs a cache action, Bibilili's background relay sends authenticated requests to the user's local `bibilili-cache` service over loopback (`http://127.0.0.1`). These requests carry watch identities, video titles, uploader names, cache preferences, and entry or job identifiers. When Local Cache is off, Bibilili requests no loopback permission and sends no local-cache requests. Idle watch pages send no cache requests, and Bibilili never reads or sends Bilibili session cookies to the cache service.
+
+When you open Local Cache settings with Browser profile selected or switch to it, the paired service checks standard browser directories and profile metadata. It returns browser identifiers, profile directory names, and display names to the extension. Discovery does not read cookies or verify login. The service saves the selected browser and profile identifier when you apply the setting. The downloader reads cookies locally for downloads.
 
 ## Data stored in the browser
 

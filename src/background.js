@@ -22,7 +22,7 @@
 
   /** Exact `(method, path)` pairs exposed by the local cache service. */
   const ALLOWED_ROUTES = Object.freeze([
-    ["GET", /^\/api\/v1\/(status|jobs|entries)$/],
+    ["GET", /^\/api\/v1\/(status|browser-profiles|jobs|entries)$/],
     ["PATCH", /^\/api\/v1\/config$/],
     ["POST", /^\/api\/v1\/(jobs|folder\/reveal|temp\/clear)$/],
     ["POST", /^\/api\/v1\/jobs\/clear-finished$/],

@@ -1222,12 +1222,44 @@
     "message": "Cookies file",
     "description": "Login source option reading cookies from a Netscape cookies file."
   },
+  "cacheLoginBrowserSelect": {
+    "message": "Browser",
+    "description": "Label for the list of detected browsers."
+  },
+  "cacheLoginBrowserPrompt": {
+    "message": "Choose a browser",
+    "description": "Prompt before choosing a browser."
+  },
+  "cacheLoginProfileLabel": {
+    "message": "Profile",
+    "description": "Label for the selected browser’s profiles."
+  },
+  "cacheLoginProfilePrompt": {
+    "message": "Choose a profile",
+    "description": "Prompt when a browser has multiple profiles."
+  },
+  "cacheLoginManual": {
+    "message": "Enter manually",
+    "description": "Browser choice for entering a yt-dlp browser specification."
+  },
+  "cacheLoginScanning": {
+    "message": "Looking for browser profiles…",
+    "description": "Shown while looking for browser profiles."
+  },
+  "cacheLoginNoProfiles": {
+    "message": "No profiles found. Enter the browser and optional profile manually.",
+    "description": "Fallback when no supported browser profiles were found."
+  },
+  "cacheLoginScanFailed": {
+    "message": "Profile list unavailable. Enter it manually or retest the connection.",
+    "description": "Fallback when the service cannot list profiles."
+  },
   "cacheLoginBrowserLabel": {
     "message": "Browser profile",
     "description": "Input label for the browser or browser:profile specifier."
   },
   "cacheLoginBrowserPlaceholder": {
-    "message": "e.g. chrome or firefox:default",
+    "message": "e.g. chrome or chrome:Profile 1",
     "description": "Placeholder example for the browser profile field."
   },
   "cacheLoginCookiesFileLabel": {

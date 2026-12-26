@@ -158,6 +158,7 @@ test("CacheClient routes all pairing ops and all 12 service endpoints through th
   await client.getPairingState();
   await client.setPairing({ token: "tok", port: 47123 });
   await client.status();
+  await client.browserProfiles();
   await client.updateConfig({ concurrency: 2 });
   await client.jobs();
   await client.createJobs({ items: [{ watchId: "BV1xx411c7mD", page: 1 }], scope: CacheScope.CURRENT_PART });
@@ -179,6 +180,7 @@ test("CacheClient routes all pairing ops and all 12 service endpoints through th
     { type: CACHE_MESSAGE_TYPE, op: "getPairingState" },
     { type: CACHE_MESSAGE_TYPE, op: "setPairing", payload: { token: "tok", port: 47123 } },
     { type: CACHE_MESSAGE_TYPE, op: "request", payload: { method: "GET", path: "/api/v1/status" } },
+    { type: CACHE_MESSAGE_TYPE, op: "request", payload: { method: "GET", path: "/api/v1/browser-profiles" } },
     {
       type: CACHE_MESSAGE_TYPE,
       op: "request",
