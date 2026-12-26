@@ -27,6 +27,17 @@
     COMPLETED: "completed", FAILED: "failed", CANCELED: "canceled"
   });
 
+  const VIDEO_WATCH_ID_PATTERN = /^(?:BV[0-9A-Za-z]+|av[1-9]\d*)$/u;
+  const BANGUMI_MEDIA_ID_PATTERN = /^md[1-9]\d*$/u;
+  const BANGUMI_PLAY_ID_PATTERN = /^(?:ep|ss)[1-9]\d*$/u;
+
+  /** Closed quality downgrade note codes returned by the local cache service. */
+  const CacheQualityNoteCode = Object.freeze({
+    BELOW_CEILING_NO_LOGIN: "below_ceiling_no_login",
+    BELOW_CEILING_UNAVAILABLE: "below_ceiling_unavailable",
+    BEST_WITHOUT_LOGIN: "best_without_login"
+  });
+
   /** Closed cookie sources accepted by the local cache service. */
   const CacheLoginMode = Object.freeze({
     NONE: "none", BROWSER: "browser", COOKIES_FILE: "cookies_file"
@@ -115,6 +126,28 @@
         left && right && left.watchId === right.watchId && (left.page ?? null) === (right.page ?? null)
       );
     }
+
+    /**
+     * Builds the canonical Bilibili watch URL for a cache target record.
+     * @param {CacheTargetRecord | null | undefined} target
+     * @returns {string | null}
+     */
+    static watchUrl(target) {
+      const watchId = target?.watchId;
+      if (typeof watchId !== "string") return null;
+      if (VIDEO_WATCH_ID_PATTERN.test(watchId)) {
+        const page = target.page;
+        const suffix = Number.isInteger(page) && page > 1 ? `?p=${page}` : "";
+        return `https://www.bilibili.com/video/${watchId}${suffix}`;
+      }
+      if (BANGUMI_MEDIA_ID_PATTERN.test(watchId)) {
+        return `https://www.bilibili.com/bangumi/media/${watchId}`;
+      }
+      if (BANGUMI_PLAY_ID_PATTERN.test(watchId)) {
+        return `https://www.bilibili.com/bangumi/play/${watchId}`;
+      }
+      return null;
+    }
   }
 
   /** Content-script client addressing `bibilili-cache` exclusively through the background relay. */
@@ -166,6 +199,10 @@
     cancelJob(jobId) { return this.resourceRequest("POST", "/api/v1/jobs", jobId, "/cancel"); }
     /** @param {string} jobId @returns {Promise<CacheResponse>} */
     retryJob(jobId) { return this.resourceRequest("POST", "/api/v1/jobs", jobId, "/retry"); }
+    /** @param {string} jobId @returns {Promise<CacheResponse>} */
+    removeJob(jobId) { return this.resourceRequest("DELETE", "/api/v1/jobs", jobId); }
+    /** @returns {Promise<CacheResponse>} */
+    clearFinishedJobs() { return this.request("POST", "/api/v1/jobs/clear-finished"); }
     /** @returns {Promise<CacheResponse>} */
     entries() { return this.request("GET", "/api/v1/entries"); }
     /** @param {string} entryId @returns {Promise<CacheResponse>} */
@@ -311,6 +348,7 @@
     CacheScope,
     CacheJobState,
     CacheLoginMode,
+    CacheQualityNoteCode,
     CacheErrorCode,
     CacheTarget,
     CacheClient,

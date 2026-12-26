@@ -1413,5 +1413,41 @@
   "cacheRecacheQueued": {
     "message": "Re-cache queued.",
     "description": "Status text confirming a re-cache job was queued from the cache panel."
+  },
+  "cacheRemoveJobButton": {
+    "message": "Remove",
+    "description": "Queue row action removing a finished or failed job record."
+  },
+  "cacheClearFinishedButton": {
+    "message": "Clear finished",
+    "description": "Queue header action removing all completed and failed job records."
+  },
+  "cacheOpenSettingsButton": {
+    "message": "Cache settings",
+    "description": "Shortcut button opening Settings on the Cache tab."
+  },
+  "cacheOpenVideoButton": {
+    "message": "Watch page",
+    "description": "Link opening the video's Bilibili watch page in a new tab."
+  },
+  "cacheQualityNoteBelowNoLogin": {
+    "message": "Downloaded $1 instead of $2; configure a Bilibili login source in Cache settings for higher streams.",
+    "description": "Quality note when a video downloaded below the requested ceiling without login; $1 is actual quality and $2 is requested ceiling."
+  },
+  "cacheQualityNoteBelowUnavailable": {
+    "message": "Downloaded $1 instead of $2; higher streams were unavailable for this video.",
+    "description": "Quality note when a video downloaded below the requested ceiling because higher streams were unavailable; $1 is actual quality and $2 is requested ceiling."
+  },
+  "cacheQualityNoteBestNoLogin": {
+    "message": "Downloaded $1 without Bilibili login; configure a browser profile or cookies file for 1080P and higher streams.",
+    "description": "Quality note when Best quality downloaded without login; $1 is actual quality."
+  },
+  "cacheUnsavedHint": {
+    "message": "Unsaved changes",
+    "description": "Inline indicator shown when a Cache settings section has edits not yet saved."
+  },
+  "cacheSetupPairingPrompt": {
+    "message": "Pair bibilili-cache in Settings → Cache to finish setup.",
+    "description": "Inline prompt shown after enabling Local cache before pairing the local service."
   }
 }

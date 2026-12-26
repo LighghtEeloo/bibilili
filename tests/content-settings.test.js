@@ -1117,3 +1117,44 @@ test("disabling thumbnail enrichment aborts work and keeps page thumbnails intac
   assert.equal(store.hydrateItem(native), native);
   assert.equal(store.records.size, 0);
 });
+
+test("SettingsView.openTab jumps directly to Cache and shows the pairing prompt only while enabled and unpaired", async (t) => {
+  t.mock.method(global, "fetch", async (url) => ({ ok: true, json: async () => require(`../${url}`) }));
+  await UiStrings.loadSupported();
+  const prevAdd = global.addEventListener;
+  const prevRemove = global.removeEventListener;
+  global.addEventListener = () => {};
+  global.removeEventListener = () => {};
+  t.after(() => {
+    global.addEventListener = prevAdd;
+    global.removeEventListener = prevRemove;
+  });
+  const { view, controller, anchor } = settingsFixture(t, { viewMode: SettingsViewMode.FULLY_FLEDGED });
+  t.mock.method(view.panel, "position", () => {});
+
+  // Initially localCache is off -> openTab("cache") falls back to Features and prompt stays hidden.
+  view.openTab("cache", anchor);
+  assert.equal(view.panel.isOpen, true);
+  assert.equal(view.tab, "features");
+  assert.equal(view.cacheSetupPrompt.hidden, true);
+
+  // Enable localCache while unpaired -> pairing prompt shows and localizes across languages.
+  controller.setPreferences({
+    ...controller.preferences,
+    features: { ...controller.preferences.features, localCache: true }
+  });
+  assert.equal(view.cacheSetupPrompt.hidden, false);
+  view.update(controller.preferences, true, UiLanguage.SIMPLIFIED_CHINESE);
+  assert.equal(view.cacheSetupButton.textContent, UiStrings.message(UiMessage.CACHE_OPEN_SETTINGS_BUTTON, UiLanguage.SIMPLIFIED_CHINESE));
+
+  // Clicking the prompt's Cache settings button switches directly to the Cache tab.
+  view.cacheSetupButton.dispatch("click");
+  assert.equal(view.panel.isOpen, true);
+  assert.equal(view.tab, "cache");
+
+  // Once paired, returning to Features keeps the pairing prompt hidden.
+  controller.cacheController.pairing = { paired: true, port: 47123, loaded: true };
+  controller.cacheController.notify();
+  view.selectTab("features");
+  assert.equal(view.cacheSetupPrompt.hidden, true);
+});

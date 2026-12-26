@@ -7,8 +7,8 @@ const { railFixture } = require("./helpers/rail-dom.js");
 const { BibililiController, LayoutRoot, SourceKind, WatchActionKind } = loadContentRuntime();
 const { SettingsPreference, CacheQuality, CacheContainer } = global.__bibililiStorageState;
 const {
-  CacheReadiness, CacheScope, CacheJobState, CacheLoginMode, CacheErrorCode,
-  CacheClient, CachePoller
+  CacheReadiness, CacheScope, CacheJobState, CacheLoginMode, CacheQualityNoteCode,
+  CacheErrorCode, CacheClient, CachePoller
 } = global.__bibililiCacheClient;
 const { CacheController, CachePopupView } = global.__bibililiCache;
 const {
@@ -334,10 +334,19 @@ test("opening from Cache Popup closes popup, loads entries newest first, and clo
   assert.deepEqual(rows.map((row) => row.dataset.entryId), ["entry-newest", "entry-local", "entry-old"]);
   assert.equal(cachePanel.count.textContent, UiStrings.message(UiMessage.BROWSE_ITEM_COUNT_LABEL, "en", ["3"]));
 
-  // Recognized entry shows title, P2, watchId, quality, size, duration, companions, and Re-cache.
+  // Recognized entry shows clickable watch title, Watch page link, P2, watchId, quality, size, duration, companions, and Re-cache.
   const newest = cachePanel.entryRows.get("entry-newest");
   assert.equal(newest.row.dataset.recognized, "true");
+  assert.equal(newest.title.tagName, "a");
+  assert.equal(newest.title.target, "_blank");
+  assert.equal(newest.title.rel, "noopener noreferrer");
+  assert.equal(newest.title.href, "https://www.bilibili.com/video/BV1xx411c7mD?p=2");
   assert.equal(newest.title.textContent, "Async Runtime Deep Dive");
+  assert.equal(newest.watchLink.hidden, false);
+  assert.equal(newest.watchLink.href, "https://www.bilibili.com/video/BV1xx411c7mD?p=2");
+  assert.equal(newest.watchLink.target, "_blank");
+  assert.equal(newest.watchLink.rel, "noopener noreferrer");
+  assert.equal(newest.watchLink.textContent, UiStrings.message(UiMessage.CACHE_OPEN_VIDEO_BUTTON, "en"));
   assert.equal(newest.pageBadge.hidden, false);
   assert.equal(newest.pageBadge.textContent, "P2");
   assert.equal(newest.idBadge.textContent, "BV1xx411c7mD");
@@ -355,9 +364,11 @@ test("opening from Cache Popup closes popup, loads entries newest first, and clo
   assert.equal(older.qualityNote.hidden, false);
   assert.match(older.qualityNote.textContent, /Configure a login source/);
 
-  // Unrecognized local file shows Local file badge & container/size metadata, NO watchId/page/companions/Re-cache.
+  // Unrecognized local file shows plain title, hidden watch link, Local file badge & container/size metadata, NO watchId/page/companions/Re-cache.
   const local = cachePanel.entryRows.get("entry-local");
   assert.equal(local.row.dataset.recognized, "false");
+  assert.equal(local.title.tagName, "span");
+  assert.equal(local.watchLink.hidden, true);
   assert.equal(local.localBadge.hidden, false);
   assert.equal(local.localBadge.textContent, UiStrings.message(UiMessage.CACHE_LOCAL_FILE_BADGE, "en"));
   assert.equal(local.pageBadge.hidden, true);
@@ -595,4 +606,128 @@ test("CachePanel renders non-ready remedy, expandable error details, and localiz
   layout.setLanguage(UiLanguage.TRADITIONAL_CHINESE);
   assert.equal(cachePanel.title.textContent, UiStrings.message(UiMessage.CACHE_PANEL_TITLE, UiLanguage.TRADITIONAL_CHINESE));
   assert.equal(cachePanel.emptyText.textContent, UiStrings.message(UiMessage.CACHE_PANEL_EMPTY, UiLanguage.TRADITIONAL_CHINESE));
+});
+
+test("CachePanel renders shared live queue above entries, filters jobs by query, validates watch URLs, localizes quality notes, disables active re-cache, and opens Cache settings", async (t) => {
+  const entries = [
+    {
+      id: "entry-coded",
+      recognized: true,
+      watchId: "BV1xx411c7mD",
+      page: 2,
+      title: "Async Runtime Deep Dive",
+      actualQuality: "480P",
+      requestedQuality: CacheQuality.P1080,
+      qualityNoteCode: CacheQualityNoteCode.BELOW_CEILING_NO_LOGIN,
+      container: "mp4",
+      fileSizeBytes: 1024,
+      completedAt: "2026-12-19T09:15:00Z",
+      mediaFilename: "a.mp4",
+      mediaPath: "/tmp/a.mp4",
+      companions: {}
+    },
+    {
+      id: "entry-unsafe",
+      recognized: true,
+      watchId: "BV1safe00001",
+      page: 1,
+      sourceUrl: "https://evil.example/video/BV1safe00001",
+      title: "Unsafe Source URL",
+      container: "mp4",
+      fileSizeBytes: 1024,
+      completedAt: "2026-12-18T09:15:00Z",
+      mediaFilename: "b.mp4",
+      mediaPath: "/tmp/b.mp4",
+      companions: {}
+    }
+  ];
+  let jobsSnapshot = [
+    {
+      id: "job-recaching",
+      watchId: "BV1xx411c7mD",
+      page: 2,
+      title: "Async Runtime Deep Dive",
+      scope: CacheScope.CURRENT_PART,
+      requestedQuality: CacheQuality.P1080,
+      state: CacheJobState.DOWNLOADING,
+      progress: 45.2,
+      speed: "3.0MiB/s",
+      eta: 30
+    },
+    {
+      id: "job-failed-only",
+      watchId: "BV1onlyfail1",
+      page: 1,
+      title: "Only Failed Job",
+      scope: CacheScope.CURRENT_PART,
+      requestedQuality: CacheQuality.BEST,
+      state: CacheJobState.FAILED,
+      error: { code: CacheErrorCode.LOGIN_REQUIRED, detail: "expired cookies" }
+    }
+  ];
+  let settingsOpened = 0;
+  const { layout, cacheController, cachePanel, sent } = await cachePanelFixture(t, {
+    entries,
+    responder: async (message) => {
+      if (message.op !== "request") return undefined;
+      if (message.payload.method === "GET" && message.payload.path === "/api/v1/jobs") {
+        return { ok: true, data: { jobs: jobsSnapshot } };
+      }
+      if (message.payload.method === "POST" && message.payload.path === "/api/v1/jobs/clear-finished") {
+        jobsSnapshot = jobsSnapshot.filter((j) => j.state !== CacheJobState.FAILED && j.state !== CacheJobState.COMPLETED);
+        return { ok: true, data: { removedCount: 1 } };
+      }
+      return undefined;
+    }
+  });
+  cacheController.options.onOpenSettings = () => { settingsOpened += 1; };
+
+  layout.setLanguage(UiLanguage.SIMPLIFIED_CHINESE);
+  layout.openCachePanel();
+  await flushAsync(20);
+
+  // Queue renders above entries list inside scroll.
+  assert.equal(cachePanel.queue.section.hidden, false);
+  assert.equal(cachePanel.scroll.children[0], cachePanel.queue.section);
+  assert.equal(cachePanel.queue.clearFinishedButton.hidden, false);
+
+  // Active job disables matching entry's Re-cache button and displays live progress.
+  const coded = cachePanel.entryRows.get("entry-coded");
+  assert.equal(coded.recacheButton.disabled, true);
+  assert.equal(coded.recacheButton.textContent, "下载中 45%");
+  assert.equal(coded.qualityNote.textContent, "已下载 480P（目标 1080P）；在缓存设置中配置 Bilibili 登录来源可获取更高画质。");
+  assert.equal(coded.qualityNoteSettingsButton.hidden, false);
+
+  // Unsafe external sourceUrl is rejected -> plain span title and hidden Watch page button.
+  const unsafe = cachePanel.entryRows.get("entry-unsafe");
+  assert.equal(unsafe.title.tagName, "span");
+  assert.equal(unsafe.watchLink.hidden, true);
+
+  // Searching a job-only match keeps emptyState hidden even when zero entries match.
+  cachePanel.searchInput.value = "onlyfail";
+  cachePanel.searchInput.dispatch("input");
+  assert.equal(cachePanel.list.hidden, true);
+  assert.equal(cachePanel.queue.section.hidden, false);
+  assert.deepEqual([...cachePanel.queue.rows.keys()], ["job-failed-only"]);
+  assert.equal(cachePanel.emptyState.hidden, true);
+
+  // Clear finished works from the panel queue header.
+  cachePanel.queue.clearFinishedButton.dispatch("click");
+  await flushAsync();
+  assert.ok(sent.some((m) => m.op === "request" && m.payload.method === "POST" && m.payload.path === "/api/v1/jobs/clear-finished"));
+  assert.equal(cachePanel.queue.section.hidden, true);
+  assert.equal(cachePanel.emptyState.hidden, false);
+
+  // Panel header Cache settings button closes panel and delegates to controller.openSettings().
+  cachePanel.settingsButton.dispatch("click");
+  assert.equal(cachePanel.isOpen, false);
+  assert.equal(settingsOpened, 1);
+
+  // Inline Cache settings button on entry quality note also closes panel and opens settings.
+  cachePanel.clearSearch();
+  layout.openCachePanel();
+  await flushAsync();
+  cachePanel.entryRows.get("entry-coded").qualityNoteSettingsButton.dispatch("click");
+  assert.equal(cachePanel.isOpen, false);
+  assert.equal(settingsOpened, 2);
 });

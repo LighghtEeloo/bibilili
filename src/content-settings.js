@@ -346,6 +346,11 @@
       this.button = null;
       this.localCacheInput = null;
       this.localCachePending = false;
+      this.cacheSetupPrompt = null;
+      this.cacheSetupButton = null;
+      this.unsubscribeCache = options.cache?.controller?.subscribe?.(() => {
+        if (this.panel.isOpen && this.tab === SettingsTab.FEATURES) this.syncCacheSetupPrompt();
+      }) ?? null;
       this.destroyed = false;
     }
 
@@ -374,6 +379,26 @@
       if (opening) this.options.onOpen();
       this.panel.toggle(anchor);
       this.syncCacheSurface();
+    }
+
+    /** Opens Settings directly on one available tab, switching in place if already open. */
+    openTab(tab, anchor = this.launcher()) {
+      this.ensure();
+      if (this.tabs.has(tab) && this.isTabAvailable(tab)) {
+        this.tab = tab;
+        SettingsTabPreference.write(tab);
+      } else {
+        this.syncSelectedTab();
+      }
+      const opening = !this.panel.isOpen;
+      if (this.tab === SettingsTab.PERFORMANCE) this.refreshPerformance();
+      this.render();
+      if (opening) {
+        this.options.onOpen();
+        this.panel.open(anchor);
+      }
+      this.syncCacheSurface();
+      this.panel.position();
     }
 
     /** Builds stable rows once so reconciliation preserves focus and pointer input. */
@@ -442,7 +467,23 @@
         ["operationHistory", UiMessage.OPERATION_HISTORY_LABEL, UiMessage.OPERATION_HISTORY_HINT]
       ]) {
         const input = this.addPreferenceSwitch(features, "features", key, message, hint, viewMode, onToggle);
-        if (key === "localCache") this.localCacheInput = input;
+        if (key === "localCache") {
+          this.localCacheInput = input;
+          this.cacheSetupPrompt = this.element("div", "bibilili-cache-setup-prompt");
+          this.cacheSetupPrompt.hidden = true;
+          this.cacheSetupButton = this.text(
+            "button",
+            UiMessage.CACHE_OPEN_SETTINGS_BUTTON,
+            "bibilili-settings-placement bibilili-cache-action"
+          );
+          this.cacheSetupButton.type = "button";
+          this.cacheSetupButton.addEventListener("click", () => this.openTab(SettingsTab.CACHE, this.launcher()));
+          this.cacheSetupPrompt.append(
+            this.text("span", UiMessage.CACHE_SETUP_PAIRING_PROMPT, "bibilili-cache-setup-prompt-text"),
+            this.cacheSetupButton
+          );
+          features.append(this.cacheSetupPrompt);
+        }
       }
       const diagnostics = this.element("section", "bibilili-settings-section");
       this.viewModeElements.set(diagnostics, SettingsViewMode.ADVANCED);
@@ -778,6 +819,19 @@
       this.cacheView?.setActive(Boolean(this.panel.isOpen && this.tab === SettingsTab.CACHE));
     }
 
+    /** Shows the pairing shortcut under Local cache while enabled, visible, and unpaired. */
+    syncCacheSetupPrompt() {
+      if (!this.cacheSetupPrompt) return;
+      const cacheController = this.options.cache?.controller;
+      const showPrompt = Boolean(
+        cacheController &&
+        this.preferences.features.localCache &&
+        this.includesViewMode(SettingsViewMode.FULLY_FLEDGED) &&
+        !cacheController.pairing?.paired
+      );
+      this.cacheSetupPrompt.hidden = !showPrompt;
+    }
+
     /**
      * Refreshes labels and selected values without rebuilding interactive rows.
      * @param {SettingsPreferenceRecord} preferences
@@ -824,6 +878,7 @@
       this.syncSelectedTab();
       this.syncViewModeVisibility();
       this.syncActionVisibility();
+      this.syncCacheSetupPrompt();
       const message = (key) => UiStrings.message(key, this.language);
       this.panel.root.lang = this.language;
       this.panel.root.setAttribute("aria-label", message(UiMessage.SETTINGS_LABEL));
@@ -880,6 +935,8 @@
     /** Releases panel listeners and DOM when the content runtime stops. */
     destroy() {
       this.destroyed = true;
+      this.unsubscribeCache?.();
+      this.unsubscribeCache = null;
       this.cacheView?.destroy();
       this.panel.destroy();
       this.performanceWidget.destroy();

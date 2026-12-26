@@ -3,10 +3,13 @@
 
   const { UiControl, ModalSheet } = window.__bibililiControls;
   const { UiMessage, UiStrings } = window.__bibililiI18n;
-  const { CacheErrorCode } = window.__bibililiCacheClient;
+  const { CacheErrorCode, CacheJobState, CacheTarget, CachePoller } = window.__bibililiCacheClient;
   const { CacheController, CacheUiHelpers } = window.__bibililiCache;
   const { el, textNode, actionBtn, syncLabels } = UiControl;
-  const { createNoticeBox, syncErrorDetails, renderReadinessStatus, formatEta } = CacheUiHelpers;
+  const {
+    createNoticeBox, syncErrorDetails, renderReadinessStatus,
+    createQualityNoteRow, syncQualityNoteRow, syncWatchTitleElement, createQueueSection, formatEta
+  } = CacheUiHelpers;
 
   const CACHE_PANEL_ID = "bibilili-cache-panel";
   const CACHE_PANEL_SEARCH_ID = "bibilili-cache-panel-search-input";
@@ -27,6 +30,40 @@
     const fields = [entry?.title || entry?.mediaFilename || ""];
     if (entry?.recognized !== false && entry?.watchId) fields.push(entry.watchId);
     return fields.some((field) => UiStrings.normalizeSearch(field).includes(normalizedQuery));
+  }
+
+  /**
+   * Returns true when a live queue job matches a normalized search query on
+   * its title or watch identity.
+   *
+   * @param {Record<string, any>} job
+   * @param {string} normalizedQuery
+   * @returns {boolean}
+   */
+  function matchesJobQuery(job, normalizedQuery) {
+    if (!normalizedQuery) return true;
+    const fields = [job?.title || "", job?.watchId || ""];
+    return fields.some((field) => UiStrings.normalizeSearch(field).includes(normalizedQuery));
+  }
+
+  /**
+   * Resolves a safe `https://www.bilibili.com/` watch URL for a recognized
+   * cache entry, validating explicit `sourceUrl` values before falling back.
+   *
+   * @param {CacheEntryRecord} entry
+   * @returns {string | null}
+   */
+  function safeWatchUrl(entry) {
+    if (entry?.recognized === false) return null;
+    if (typeof entry?.sourceUrl === "string" && entry.sourceUrl.trim()) {
+      try {
+        const url = new URL(entry.sourceUrl.trim());
+        return url.protocol === "https:" && url.hostname === "www.bilibili.com" ? url.href : null;
+      } catch (_error) {
+        return null;
+      }
+    }
+    return CacheTarget.watchUrl(entry);
   }
 
   /**
@@ -103,6 +140,7 @@
         id: CACHE_PANEL_ID,
         scrimClass: "bibilili-browse-scrim bibilili-cache-panel-scrim",
         panelClass: "bibilili-browse-panel bibilili-cache-panel",
+        focusableSelector: "button, input, select, summary, a",
         onFocusFallback: options.onFocusFallback
       });
       this.controller = options.controller;
@@ -116,13 +154,14 @@
       this.labels = new Map();
       this.entryRows = new Map();
 
+      const openSettings = () => this.openSettings();
       const titleId = `${CACHE_PANEL_ID}-title`;
-      this.statusNotice = createNoticeBox(document);
+      this.statusNotice = createNoticeBox(document, "bibilili-cache-notice", "status", { onOpenSettings: openSettings });
       this.statusNotice.box.hidden = true;
       this.statusBanner = el(document, "p", "bibilili-cache-panel-status");
       this.statusBanner.setAttribute("role", "status");
       this.statusBanner.hidden = true;
-      this.actionErrorNotice = createNoticeBox(document, "bibilili-cache-action-error", "alert");
+      this.actionErrorNotice = createNoticeBox(document, "bibilili-cache-action-error", "alert", { onOpenSettings: openSettings });
       this.actionErrorNotice.box.hidden = true;
 
       this.mountSheet(
@@ -157,13 +196,17 @@
         UiControl.icon(doc, "folder"),
         textNode(doc, this.labels, "span", UiMessage.CACHE_OPEN_FOLDER_BUTTON)
       );
+      this.settingsButton = UiControl.button(doc, "bibilili-browse-close bibilili-cache-panel-settings", () => {
+        this.openSettings();
+      });
+      this.settingsButton.append(UiControl.icon(doc, "settings"));
       this.refreshButton = UiControl.button(doc, "bibilili-browse-close bibilili-cache-panel-refresh", () => {
         void this.controller.retest({ loadEntries: true });
       });
       this.refreshButton.append(UiControl.icon(doc, "refresh"));
       this.closeButton = UiControl.button(doc, "bibilili-browse-close", () => this.close(true));
       this.closeButton.append(UiControl.icon(doc, "close"));
-      actions.append(this.readinessBadge, this.openFolderButton, this.refreshButton, this.closeButton);
+      actions.append(this.readinessBadge, this.openFolderButton, this.settingsButton, this.refreshButton, this.closeButton);
 
       const header = el(doc, "header", "bibilili-browse-header");
       header.append(heading, actions);
@@ -191,6 +234,14 @@
     buildBody(doc) {
       const body = el(doc, "div", "bibilili-browse-body bibilili-cache-panel-body");
       this.scroll = el(doc, "div", "bibilili-cache-panel-scroll");
+      this.queue = createQueueSection(doc, {
+        controller: this.controller,
+        runAction: (action) => this.runAction(action),
+        onOpenSettings: () => this.openSettings(),
+        showWhenEmpty: false,
+        className: "bibilili-cache-panel-queue"
+      });
+      this.queue.section.hidden = true;
       this.emptyState = el(doc, "div", "bibilili-cache-panel-empty");
       this.emptyState.hidden = true;
       this.emptyText = el(doc, "p", "bibilili-cache-panel-empty-text");
@@ -202,9 +253,21 @@
 
       this.list = el(doc, "ol", "bibilili-cache-panel-list");
       this.list.id = CACHE_PANEL_LIST_ID;
-      this.scroll.append(this.emptyState, this.list);
+      this.scroll.append(this.queue.section, this.emptyState, this.list);
       body.append(this.scroll);
       return body;
+    }
+
+    openSettings() {
+      this.close(false);
+      this.controller.openSettings();
+    }
+
+    /** Excludes href-less anchors from modal Tab focus trapping. */
+    focusableControls() {
+      return super.focusableControls().filter((control) =>
+        control.tagName?.toLowerCase?.() !== "a" || Boolean(control.getAttribute("href"))
+      );
     }
 
     /**
@@ -328,9 +391,8 @@
       const subtitlesBadge = el(doc, "span", "bibilili-cache-entry-pill");
       const coverBadge = el(doc, "span", "bibilili-cache-entry-pill");
       companions.append(subtitlesBadge, coverBadge);
-      const qualityNote = el(doc, "p", "bibilili-cache-quality-note");
-      qualityNote.hidden = true;
-      main.append(titleLine, meta, companions, qualityNote);
+      const noteRow = createQualityNoteRow(doc, () => this.openSettings());
+      main.append(titleLine, meta, companions, noteRow.wrap);
 
       const actions = el(doc, "div", "bibilili-cache-entry-actions");
       const findEntry = () => this.controller.entries.find((item) => item.id === entryId) ?? null;
@@ -343,6 +405,10 @@
       const copyPathButton = UiControl.button(doc, "bibilili-cache-row-button", () => {
         void this.handleCopyPath(findEntry());
       });
+      const watchLink = el(doc, "a", "bibilili-cache-row-button bibilili-cache-watch-button");
+      watchLink.target = "_blank";
+      watchLink.rel = "noopener noreferrer";
+      watchLink.hidden = true;
       const recacheButton = UiControl.button(doc, "bibilili-cache-row-button", () => {
         const entry = findEntry();
         if (entry?.recognized !== false && entry?.watchId) {
@@ -356,7 +422,7 @@
           this.entryRows.get(entryId)?.confirmDeleteButton.focus?.({ preventScroll: true });
         }
       });
-      actions.append(openButton, revealButton, copyPathButton, recacheButton, deleteButton);
+      actions.append(openButton, revealButton, copyPathButton, watchLink, recacheButton, deleteButton);
 
       const top = el(doc, "div", "bibilili-cache-entry-top");
       top.append(main, actions);
@@ -378,8 +444,9 @@
 
       row.append(top, confirmBar);
       return {
-        row, title, pageBadge, idBadge, localBadge, meta, companions, subtitlesBadge, coverBadge,
-        qualityNote, openButton, revealButton, copyPathButton, recacheButton, deleteButton,
+        row, titleLine, title, pageBadge, idBadge, localBadge, meta, companions, subtitlesBadge, coverBadge,
+        qualityNoteWrap: noteRow.wrap, qualityNote: noteRow.note, qualityNoteSettingsButton: noteRow.settingsButton,
+        openButton, revealButton, copyPathButton, watchLink, recacheButton, deleteButton,
         confirmBar, confirmText, confirmDeleteButton, cancelDeleteButton
       };
     }
@@ -392,6 +459,7 @@
       syncLabels(this.labels, lang);
       UiControl.setLabel(this.closeButton, message(UiMessage.CLOSE_LABEL));
       UiControl.setLabel(this.refreshButton, message(UiMessage.CACHE_PANEL_REFRESH_BUTTON));
+      UiControl.setLabel(this.settingsButton, message(UiMessage.CACHE_OPEN_SETTINGS_BUTTON));
       const searchLabel = message(UiMessage.CACHE_PANEL_SEARCH_LABEL);
       if (this.searchInput.placeholder !== searchLabel) {
         UiControl.setLabel(this.searchInput, searchLabel);
@@ -410,6 +478,16 @@
       if (this.actionError) {
         const localized = CacheController.localizeError(this.actionError, lang);
         this.actionErrorNotice.text.textContent = localized.message;
+        if (this.actionErrorNotice.settingsButton) {
+          const showSettings = CacheController.needsSettingsAction(this.actionError.code);
+          this.actionErrorNotice.settingsButton.hidden = !showSettings;
+          if (showSettings) {
+            UiControl.setTextButtonLabel(
+              this.actionErrorNotice.settingsButton,
+              message(UiMessage.CACHE_OPEN_SETTINGS_BUTTON)
+            );
+          }
+        }
         syncErrorDetails(this.actionErrorNotice.details, localized.detail, lang);
       }
 
@@ -418,15 +496,21 @@
       const visible = normalizedQuery
         ? sorted.filter((entry) => matchesEntryQuery(entry, normalizedQuery))
         : sorted;
+      const visibleJobs = normalizedQuery
+        ? this.controller.jobs.filter((job) => matchesJobQuery(job, normalizedQuery))
+        : this.controller.jobs;
+
+      this.queue.section.hidden = visibleJobs.length === 0;
+      this.queue.render(visibleJobs, lang);
 
       this.count.textContent = normalizedQuery
         ? message(UiMessage.CACHE_COUNT_FILTERED, [String(visible.length), String(sorted.length)])
         : message(UiMessage.BROWSE_ITEM_COUNT_LABEL, [String(sorted.length)]);
 
-      const isEmpty = visible.length === 0;
-      this.emptyState.hidden = !isEmpty;
-      this.list.hidden = isEmpty;
-      if (isEmpty) {
+      const showEmpty = visible.length === 0 && visibleJobs.length === 0;
+      this.emptyState.hidden = !showEmpty;
+      this.list.hidden = visible.length === 0;
+      if (showEmpty) {
         this.emptyText.textContent = message(normalizedQuery ? UiMessage.CACHE_PANEL_NO_MATCHES : UiMessage.CACHE_PANEL_EMPTY);
         this.clearSearchButton.hidden = !normalizedQuery;
       }
@@ -464,8 +548,8 @@
 
       parts.row.dataset.entryId = entry.id;
       parts.row.dataset.recognized = String(recognized);
-      parts.title.textContent = title;
-      parts.title.title = title;
+      const watchUrl = safeWatchUrl(entry);
+      parts.title = syncWatchTitleElement(parts.titleLine, parts.title, "bibilili-cache-entry-title", title, watchUrl);
 
       const hasPage = recognized && Number.isInteger(entry.page) && entry.page >= 1;
       parts.pageBadge.hidden = !hasPage;
@@ -495,21 +579,48 @@
       parts.coverBadge.hidden = !hasCover;
       parts.coverBadge.textContent = hasCover ? message(UiMessage.CACHE_COVER_LABEL) : "";
 
-      const showNote = recognized && Boolean(entry.qualityNote);
-      parts.qualityNote.hidden = !showNote;
-      parts.qualityNote.textContent = showNote ? entry.qualityNote : "";
+      const localizedNote = recognized
+        ? CacheController.localizeQualityNote(entry, language)
+        : { text: "", needsLoginSettings: false };
+      syncQualityNoteRow(
+        { wrap: parts.qualityNoteWrap, note: parts.qualityNote, settingsButton: parts.qualityNoteSettingsButton },
+        localizedNote,
+        language
+      );
 
       UiControl.setTextButtonLabel(parts.openButton, message(UiMessage.CACHE_OPEN_BUTTON));
       UiControl.setTextButtonLabel(parts.revealButton, message(UiMessage.CACHE_REVEAL_BUTTON));
       UiControl.setTextButtonLabel(parts.copyPathButton, message(UiMessage.CACHE_COPY_PATH_BUTTON));
-      UiControl.setTextButtonLabel(parts.recacheButton, message(UiMessage.CACHE_RECACHE_BUTTON));
+      const watchLabel = message(UiMessage.CACHE_OPEN_VIDEO_BUTTON);
+      parts.watchLink.hidden = !watchUrl;
+      if (watchUrl) {
+        parts.watchLink.href = watchUrl;
+        parts.watchLink.setAttribute("href", watchUrl);
+        parts.watchLink.textContent = watchLabel;
+        UiControl.setLabel(parts.watchLink, watchLabel);
+      } else {
+        parts.watchLink.removeAttribute("href");
+      }
       UiControl.setTextButtonLabel(parts.deleteButton, message(UiMessage.CACHE_DELETE_BUTTON));
 
       parts.openButton.disabled = !isConnected || deleting;
       parts.revealButton.disabled = !isConnected || deleting;
       parts.copyPathButton.disabled = !entry.mediaPath || deleting;
       parts.recacheButton.hidden = !recognized || !entry.watchId;
-      parts.recacheButton.disabled = !isReady || deleting;
+      const activeJob = recognized && entry.watchId
+        ? (this.controller.jobs.find((job) => CachePoller.isActiveJob(job) && CacheTarget.matches(job, entry)) ?? null)
+        : null;
+      if (activeJob) {
+        const stateLabel = CacheController.jobStateLabel(activeJob.state, language);
+        const recacheText = activeJob.state === CacheJobState.DOWNLOADING && Number.isFinite(activeJob.progress)
+          ? `${stateLabel} ${Math.round(activeJob.progress)}%`
+          : stateLabel;
+        UiControl.setTextButtonLabel(parts.recacheButton, recacheText);
+        parts.recacheButton.disabled = true;
+      } else {
+        UiControl.setTextButtonLabel(parts.recacheButton, message(UiMessage.CACHE_RECACHE_BUTTON));
+        parts.recacheButton.disabled = !isReady || deleting;
+      }
       parts.deleteButton.disabled = !isConnected || deleting;
       parts.deleteButton.setAttribute("aria-expanded", String(confirming));
 
@@ -526,6 +637,7 @@
     /** Releases listeners and removes owned sheet and scrim elements. */
     destroy() {
       this.close(false);
+      this.queue?.clear();
       this.unsubscribe?.();
       this.unsubscribe = null;
       this.destroySheet();
@@ -544,6 +656,8 @@
    * @property {string | null} [uploader] Uploader name when known.
    * @property {string | null} [actualQuality] Actual cached quality label.
    * @property {string | null} [qualityNote] Optional explanation when below requested ceiling.
+   * @property {string | null} [qualityNoteCode] Optional typed quality note code.
+   * @property {string | null} [sourceUrl] Optional canonical watch URL.
    * @property {string | null} [container] Container extension.
    * @property {number | null} [durationSeconds] Duration in seconds when known.
    * @property {number} fileSizeBytes Media file size in bytes.
@@ -564,6 +678,8 @@
     CACHE_PANEL_ID,
     CachePanel,
     matchesEntryQuery,
+    matchesJobQuery,
+    safeWatchUrl,
     sortEntriesNewestFirst,
     formatBytes
   });

@@ -36,6 +36,7 @@
     SourceRoute,
     SourceRouteStateStore,
     SettingsPreference,
+    SettingsTab,
     RailOpening,
     configure: configureStorageState
   } = window.__bibililiStorageState;
@@ -12213,6 +12214,7 @@
         const badge = this.document.createElement("span");
         badge.className = "bibilili-cache-action-badge";
         badge.setAttribute("aria-hidden", "true");
+        badge.dataset.tone = "ok";
         badge.append(UiControl.icon(this.document, "check"));
         badge.hidden = true;
         button.append(badge);
@@ -12316,7 +12318,8 @@
 
     /**
      * Reflects current-video cache status on the cache button.
-     * Active job progress takes precedence over a completed cached entry.
+     * Active job progress takes precedence over an unhandled failed job,
+     * which takes precedence over a completed cached entry.
      *
      * @param {HTMLButtonElement} button
      */
@@ -12326,7 +12329,8 @@
       const match = !this.isVideoLoading && this.cacheController
         ? this.cacheController.currentRouteMatch() : null;
       const activeJob = match?.activeJob ?? null;
-      const completedEntry = !activeJob ? (match?.completedEntry ?? null) : null;
+      const failedJob = !activeJob ? (match?.failedJob ?? null) : null;
+      const completedEntry = !activeJob && !failedJob ? (match?.completedEntry ?? null) : null;
       let countText = "";
       let stateLabel = null;
 
@@ -12341,6 +12345,11 @@
           countText = label;
           stateLabel = label;
         }
+      } else if (failedJob) {
+        button.dataset.cacheState = "failed";
+        const label = CacheController.jobStateLabel(CacheJobState.FAILED, this.language);
+        countText = label;
+        stateLabel = label;
       } else if (completedEntry) {
         button.dataset.cacheState = "cached";
         stateLabel = completedEntry.actualQuality
@@ -12350,7 +12359,25 @@
         button.dataset.cacheState = "idle";
       }
 
-      if (badge) badge.hidden = !completedEntry;
+      if (badge) {
+        if (failedJob) {
+          badge.hidden = false;
+          if (badge.dataset.tone !== "error") {
+            badge.dataset.tone = "error";
+            badge.replaceChildren();
+            badge.textContent = "!";
+          }
+        } else if (completedEntry) {
+          badge.hidden = false;
+          if (badge.dataset.tone !== "ok") {
+            badge.dataset.tone = "ok";
+            badge.textContent = "";
+            badge.replaceChildren(UiControl.icon(this.document, "check"));
+          }
+        } else {
+          badge.hidden = true;
+        }
+      }
       if (count) {
         count.textContent = countText;
         count.hidden = !countText;
@@ -12390,6 +12417,15 @@
       this.closeExtensionPopups();
       this.browsePanel?.close(false);
       this.cachePanel.open({ anchor: this.cacheAnchor(), language: this.language });
+      return true;
+    }
+
+    /** Opens Settings directly on the Cache tab, dismissing sibling overlays first. */
+    openCacheSettings() {
+      if (!this.settingsView || !this.preferences?.features?.localCache) return false;
+      this.closeExtensionPopups("settings");
+      this.cachePanel?.close(false);
+      this.settingsView.openTab(SettingsTab.CACHE, this.settingsButton ?? this.settingsView.launcher());
       return true;
     }
 
@@ -15551,6 +15587,7 @@
           };
         },
         onOpenPanel: () => this.openCachePanel(),
+        onOpenSettings: () => this.layout.openCacheSettings(),
         onChange: () => this.layout.syncCacheActionButton()
       });
       this.cachePopupView = new CachePopupView(document, {

@@ -5,8 +5,8 @@
   const { UiMessage, UiStrings } = window.__bibililiI18n;
   const { CacheQuality, CacheContainer, CACHE_CONCURRENCIES } = window.__bibililiStorageState;
   const {
-    CacheReadiness, CacheScope, CacheJobState, CacheLoginMode, CacheErrorCode,
-    CacheTarget, CacheClient, CachePoller
+    CacheReadiness, CacheScope, CacheJobState, CacheLoginMode, CacheQualityNoteCode,
+    CacheErrorCode, CacheTarget, CacheClient, CachePoller
   } = window.__bibililiCacheClient;
 
   const DEFAULT_CACHE_PORT = 47123;
@@ -66,6 +66,31 @@
     [CacheErrorCode.PERMISSION_REQUIRED]: UiMessage.CACHE_ERROR_PERMISSION_REQUIRED,
     [CacheErrorCode.INTERNAL_ERROR]: UiMessage.CACHE_ERROR_INTERNAL_ERROR
   });
+  const SETTINGS_ACTION_CODES = new Set([
+    CacheErrorCode.UNAUTHORIZED, CacheErrorCode.MISSING_DOWNLOADER, CacheErrorCode.MISSING_FFMPEG,
+    CacheErrorCode.CACHE_FOLDER_UNAVAILABLE, CacheErrorCode.COOKIE_SOURCE_ERROR, CacheErrorCode.LOGIN_REQUIRED
+  ]);
+  const QUALITY_NOTE_CODES = new Set(Object.values(CacheQualityNoteCode));
+  const QUALITY_NOTE_MESSAGES = Object.freeze({
+    [CacheQualityNoteCode.BELOW_CEILING_NO_LOGIN]: UiMessage.CACHE_QUALITY_NOTE_BELOW_NO_LOGIN,
+    [CacheQualityNoteCode.BELOW_CEILING_UNAVAILABLE]: UiMessage.CACHE_QUALITY_NOTE_BELOW_UNAVAILABLE,
+    [CacheQualityNoteCode.BEST_WITHOUT_LOGIN]: UiMessage.CACHE_QUALITY_NOTE_BEST_NO_LOGIN
+  });
+  const LEGACY_QUALITY_NOTE_PATTERNS = Object.freeze([
+    {
+      code: CacheQualityNoteCode.BELOW_CEILING_NO_LOGIN,
+      pattern: /^Downloaded (.+?) instead of (.+?); configure a Bilibili login source in Cache settings for higher streams\.$/u
+    },
+    {
+      code: CacheQualityNoteCode.BELOW_CEILING_UNAVAILABLE,
+      pattern: /^Downloaded (.+?) instead of (.+?); higher streams were unavailable for this video\.$/u
+    },
+    {
+      code: CacheQualityNoteCode.BEST_WITHOUT_LOGIN,
+      pattern: /^Downloaded (.+?) without Bilibili login; configure a browser profile or cookies file for 1080P and higher streams\.$/u
+    }
+  ]);
+  const SETTINGS_ACTION_BUTTON_CLASS = "bibilili-settings-placement bibilili-cache-action";
 
   const { el, textNode, actionBtn, syncLabels } = UiControl;
 
@@ -104,8 +129,8 @@
     if (parts.body.textContent !== text) parts.body.textContent = text;
   }
 
-  /** Creates a status/alert box containing concise text, an optional Releases link, and raw error details. */
-  function createNoticeBox(doc, className = "bibilili-cache-notice", role = "status") {
+  /** Creates a status/alert box containing concise text, optional actions, and raw error details. */
+  function createNoticeBox(doc, className = "bibilili-cache-notice", role = "status", { onOpenSettings = null } = {}) {
     const box = el(doc, "div", className);
     box.setAttribute("role", role);
     const text = el(doc, "p", "bibilili-cache-notice-text");
@@ -114,12 +139,16 @@
     link.target = "_blank";
     link.rel = "noopener noreferrer";
     link.hidden = true;
+    const settingsButton = typeof onOpenSettings === "function"
+      ? UiControl.button(doc, "bibilili-cache-row-button bibilili-cache-notice-action", onOpenSettings)
+      : null;
+    if (settingsButton) settingsButton.hidden = true;
     const details = createErrorDetails(doc);
-    box.append(text, link, details.details);
-    return { box, text, link, details };
+    box.append(text, link, ...(settingsButton ? [settingsButton] : []), details.details);
+    return { box, text, link, settingsButton, details };
   }
 
-  /** Renders readiness badge tone, text, non-ready remedy, Releases download link, and raw detail disclosure. */
+  /** Renders readiness badge tone, text, non-ready remedy, Releases link, settings shortcut, and raw details. */
   function renderReadinessStatus(badge, notice, controller, language, idleMessageKey) {
     const { readiness, checking, lastError } = controller;
     if (!readiness) {
@@ -128,6 +157,7 @@
       badge.textContent = UiStrings.message(checking ? UiMessage.CACHE_CHECKING_LABEL : idleMessageKey, language);
       notice.box.hidden = true;
       if (notice.link) notice.link.hidden = true;
+      if (notice.settingsButton) notice.settingsButton.hidden = true;
       return;
     }
     const info = CacheController.readinessInfo(readiness, language);
@@ -141,7 +171,248 @@
       notice.link.hidden = !showLink;
       if (showLink) notice.link.textContent = UiStrings.message(UiMessage.CACHE_DOWNLOAD_LINK_LABEL, language);
     }
+    if (notice.settingsButton) {
+      const showSettings = CacheController.needsSettingsAction(readiness);
+      notice.settingsButton.hidden = !showSettings;
+      if (showSettings) {
+        UiControl.setTextButtonLabel(
+          notice.settingsButton,
+          UiStrings.message(UiMessage.CACHE_OPEN_SETTINGS_BUTTON, language)
+        );
+      }
+    }
     syncErrorDetails(notice.details, info.remedy ? lastError?.detail : null, language);
+  }
+
+  /** Creates a quality note row keeping `<p>` text isolated alongside an optional Cache settings button. */
+  function createQualityNoteRow(doc, onOpenSettings = null) {
+    const wrap = el(doc, "div", "bibilili-cache-quality-note-wrap");
+    wrap.hidden = true;
+    const note = el(doc, "p", "bibilili-cache-quality-note");
+    const settingsButton = typeof onOpenSettings === "function"
+      ? UiControl.button(doc, "bibilili-cache-row-button bibilili-cache-inline-settings", onOpenSettings)
+      : null;
+    if (settingsButton) settingsButton.hidden = true;
+    wrap.append(note, ...(settingsButton ? [settingsButton] : []));
+    return { wrap, note, settingsButton };
+  }
+
+  /** Updates a quality note row from a localized `{ text, needsLoginSettings }` descriptor. */
+  function syncQualityNoteRow(parts, localized, language) {
+    const hasText = Boolean(localized?.text);
+    parts.wrap.hidden = !hasText;
+    parts.note.hidden = !hasText;
+    parts.note.textContent = hasText ? localized.text : "";
+    if (parts.settingsButton) {
+      const showSettings = hasText && Boolean(localized.needsLoginSettings);
+      parts.settingsButton.hidden = !showSettings;
+      if (showSettings) {
+        UiControl.setTextButtonLabel(
+          parts.settingsButton,
+          UiStrings.message(UiMessage.CACHE_OPEN_SETTINGS_BUTTON, language)
+        );
+      }
+    }
+  }
+
+  /** Returns true when a job is in a terminal removable state (`failed` or `completed`). */
+  function isFinishedJob(job) {
+    return job?.state === CacheJobState.FAILED || job?.state === CacheJobState.COMPLETED;
+  }
+
+  /** Replaces an element's tag in place when toggling between a watch link and plain text. */
+  function syncWatchTitleElement(container, current, className, title, watchUrl) {
+    const wantLink = Boolean(watchUrl);
+    const isLink = current.tagName?.toLowerCase?.() === "a";
+    let node = current;
+    if (wantLink !== isLink) {
+      node = el(container.ownerDocument, wantLink ? "a" : "span", className);
+      container.insertBefore(node, current);
+      current.remove();
+    }
+    const targetClass = wantLink ? `${className} bibilili-cache-watch-link` : className;
+    if (node.className !== targetClass) node.className = targetClass;
+    if (wantLink) {
+      if (node.href !== watchUrl) node.href = watchUrl;
+      node.setAttribute("href", watchUrl);
+      node.target = "_blank";
+      node.rel = "noopener noreferrer";
+    }
+    if (node.textContent !== title) node.textContent = title;
+    node.title = title;
+    return node;
+  }
+
+  /** Attaches Enter-to-submit handling while respecting IME composition and disabled controls. */
+  function bindEnterSubmit(input, isDisabled, onSubmit) {
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.isComposing || isDisabled()) return;
+      event.preventDefault();
+      onSubmit();
+    });
+  }
+
+  /** Updates a Settings action button's primary emphasis class without relying on `classList.toggle`. */
+  function setActionEmphasis(button, emphasized) {
+    button.className = emphasized ? `${SETTINGS_ACTION_BUTTON_CLASS} bibilili-cache-primary` : SETTINGS_ACTION_BUTTON_CLASS;
+  }
+
+  /**
+   * Builds and reconciles the shared live queue section used by both
+   * `CachePopupView` and `CachePanel`.
+   */
+  function createQueueSection(doc, { controller, runAction, onOpenSettings = null, showWhenEmpty = true, className = "" }) {
+    const section = el(doc, "section", className ? `bibilili-cache-queue-section ${className}` : "bibilili-cache-queue-section");
+    const header = el(doc, "div", "bibilili-cache-queue-header");
+    const heading = el(doc, "h3");
+    const clearFinishedButton = UiControl.button(doc, "bibilili-cache-row-button bibilili-cache-clear-finished", () => {
+      void runAction(() => controller.clearFinishedJobs());
+    });
+    clearFinishedButton.hidden = true;
+    header.append(heading, clearFinishedButton);
+
+    const empty = el(doc, "p", "bibilili-cache-queue-empty");
+    const list = el(doc, "ol", "bibilili-cache-queue-list");
+    section.append(header, empty, list);
+
+    /** @type {Map<string, any>} */
+    const rows = new Map();
+
+    const createJobRow = (jobId) => {
+      const row = el(doc, "li", "bibilili-cache-job-row");
+      const top = el(doc, "div", "bibilili-cache-job-top");
+      const title = el(doc, "span", "bibilili-cache-job-title");
+      const actions = el(doc, "div", "bibilili-cache-job-actions");
+      const rowBtn = (fn) => UiControl.button(doc, "bibilili-cache-row-button", fn);
+      const entryAction = (fn) => () => {
+        const job = controller.jobs.find((c) => c.id === jobId);
+        if (job?.entryId) void runAction(() => fn(job.entryId));
+      };
+      const cancelButton = rowBtn(() => { void runAction(() => controller.cancelJob(jobId)); });
+      const retryButton = rowBtn(() => { void runAction(() => controller.retryJob(jobId)); });
+      const openButton = rowBtn(entryAction((id) => controller.openEntry(id)));
+      const revealButton = rowBtn(entryAction((id) => controller.revealEntry(id)));
+      const removeButton = rowBtn(() => { void runAction(() => controller.removeJob(jobId)); });
+      actions.append(cancelButton, retryButton, openButton, revealButton, removeButton);
+      top.append(title, actions);
+      const meta = el(doc, "div", "bibilili-cache-job-meta");
+      const progressTrack = el(doc, "div", "bibilili-cache-progress");
+      const progressFill = el(doc, "div", "bibilili-cache-progress-fill");
+      progressTrack.append(progressFill);
+      const noteRow = createQualityNoteRow(doc, onOpenSettings);
+      const errorRow = el(doc, "div", "bibilili-cache-job-error-row");
+      errorRow.hidden = true;
+      const errorText = el(doc, "p", "bibilili-cache-job-error");
+      errorText.hidden = true;
+      const errorSettingsButton = typeof onOpenSettings === "function"
+        ? UiControl.button(doc, "bibilili-cache-row-button bibilili-cache-inline-settings", onOpenSettings)
+        : null;
+      if (errorSettingsButton) errorSettingsButton.hidden = true;
+      errorRow.append(errorText, ...(errorSettingsButton ? [errorSettingsButton] : []));
+      const errorDetails = createErrorDetails(doc);
+      row.append(top, meta, progressTrack, noteRow.wrap, errorRow, errorDetails.details);
+      return {
+        row, top, title, meta, progressTrack, progressFill,
+        noteWrap: noteRow.wrap, note: noteRow.note, noteSettingsButton: noteRow.settingsButton,
+        errorRow, errorText, errorSettingsButton, errorDetails,
+        cancelButton, retryButton, openButton, revealButton, removeButton
+      };
+    };
+
+    const renderJobRow = (parts, job, language, currentTarget) => {
+      const message = (key, subs) => UiStrings.message(key, language, subs);
+      const titleText = job.title || job.watchId;
+      const watchUrl = CacheTarget.watchUrl(job);
+      parts.row.dataset.state = job.state;
+      parts.title = syncWatchTitleElement(parts.top, parts.title, "bibilili-cache-job-title", titleText, watchUrl);
+
+      const isActive = CachePoller.isActiveJob(job);
+      const isFailed = job.state === CacheJobState.FAILED;
+      const isCompleted = job.state === CacheJobState.COMPLETED;
+      const isDownloading = job.state === CacheJobState.DOWNLOADING;
+      const showProgress = isDownloading || job.state === CacheJobState.MERGING;
+
+      parts.meta.textContent = CacheController.formatJobMeta(job, language, currentTarget);
+      parts.progressTrack.hidden = !showProgress;
+      if (showProgress) {
+        const pct = Number.isFinite(job.progress) ? Math.max(0, Math.min(100, job.progress)) : (isDownloading ? 0 : 100);
+        parts.progressFill.style.width = `${pct}%`;
+      }
+
+      const localizedNote = isCompleted
+        ? CacheController.localizeQualityNote(job, language)
+        : { text: "", needsLoginSettings: false };
+      syncQualityNoteRow(
+        { wrap: parts.noteWrap, note: parts.note, settingsButton: parts.noteSettingsButton },
+        localizedNote,
+        language
+      );
+
+      const localizedError = isFailed && job.error ? CacheController.localizeError(job.error, language) : null;
+      parts.errorRow.hidden = !localizedError;
+      parts.errorText.hidden = !localizedError;
+      parts.errorText.textContent = localizedError?.message ?? "";
+      if (parts.errorSettingsButton) {
+        const showErrorSettings = Boolean(localizedError && CacheController.needsSettingsAction(job.error?.code));
+        parts.errorSettingsButton.hidden = !showErrorSettings;
+        if (showErrorSettings) {
+          UiControl.setTextButtonLabel(parts.errorSettingsButton, message(UiMessage.CACHE_OPEN_SETTINGS_BUTTON));
+        }
+      }
+      syncErrorDetails(parts.errorDetails, localizedError?.detail ?? null, language);
+
+      const canFileAction = isCompleted && Boolean(job.entryId);
+      const canRemove = isFailed || isCompleted;
+      for (const [button, visible, key] of [
+        [parts.cancelButton, isActive, UiMessage.CACHE_CANCEL_BUTTON],
+        [parts.retryButton, isFailed, UiMessage.CACHE_RETRY_BUTTON],
+        [parts.openButton, canFileAction, UiMessage.CACHE_OPEN_BUTTON],
+        [parts.revealButton, canFileAction, UiMessage.CACHE_REVEAL_BUTTON],
+        [parts.removeButton, canRemove, UiMessage.CACHE_REMOVE_JOB_BUTTON]
+      ]) {
+        button.hidden = !visible;
+        UiControl.setTextButtonLabel(button, message(key));
+      }
+    };
+
+    const render = (jobs, language) => {
+      const listJobs = Array.isArray(jobs) ? jobs : [];
+      const message = (key) => UiStrings.message(key, language);
+      UiControl.setText(heading, message(UiMessage.CACHE_QUEUE_LABEL));
+      UiControl.setText(empty, message(UiMessage.CACHE_QUEUE_EMPTY));
+      const hasFinished = listJobs.some(isFinishedJob);
+      clearFinishedButton.hidden = !hasFinished;
+      if (hasFinished) {
+        UiControl.setTextButtonLabel(clearFinishedButton, message(UiMessage.CACHE_CLEAR_FINISHED_BUTTON));
+      }
+      empty.hidden = !showWhenEmpty || listJobs.length > 0;
+      const currentTarget = controller.currentTarget();
+      const seen = new Set();
+      let previous = null;
+      for (const job of listJobs) {
+        seen.add(job.id);
+        let parts = rows.get(job.id);
+        if (!parts) {
+          parts = createJobRow(job.id);
+          rows.set(job.id, parts);
+        }
+        UiControl.place(list, parts.row, previous);
+        previous = parts.row;
+        renderJobRow(parts, job, language, currentTarget);
+      }
+      for (const [id, parts] of rows) {
+        if (seen.has(id)) continue;
+        parts.row.remove();
+        rows.delete(id);
+      }
+    };
+
+    const clear = () => {
+      for (const parts of rows.values()) parts.row.remove();
+      rows.clear();
+    };
+
+    return { section, header, heading, clearFinishedButton, empty, list, rows, render, clear };
   }
 
   /** Creates a labeled native `<select>` row with localized choices. */
@@ -270,6 +541,88 @@
       return JOB_STATE_MESSAGES[state] ? UiStrings.message(JOB_STATE_MESSAGES[state], language) : String(state ?? "");
     }
 
+    /** Returns true when a readiness or job error code can be resolved in Settings → Cache. */
+    static needsSettingsAction(code) {
+      return SETTINGS_ACTION_CODES.has(code);
+    }
+
+    /**
+     * Localizes a typed quality note code, falling back to legacy v0.1.0
+     * English strings so existing `.bibilili.json` records stay translatable.
+     *
+     * @param {{ qualityNoteCode?: string | null, qualityNote?: string | null, actualQuality?: string | null, requestedQuality?: string | null } | null | undefined} record
+     * @param {string} language
+     * @returns {{ text: string, needsLoginSettings: boolean }}
+     */
+    static localizeQualityNote(record, language) {
+      const rawNote = typeof record?.qualityNote === "string" ? record.qualityNote.trim() : "";
+      let code = QUALITY_NOTE_CODES.has(record?.qualityNoteCode) ? record.qualityNoteCode : null;
+      let legacyMatch = null;
+      for (const candidate of LEGACY_QUALITY_NOTE_PATTERNS) {
+        const hit = rawNote ? rawNote.match(candidate.pattern) : null;
+        if (hit) {
+          legacyMatch = hit;
+          if (!code) code = candidate.code;
+          break;
+        }
+      }
+      if (!code) {
+        return { text: rawNote, needsLoginSettings: false };
+      }
+      const needsLoginSettings = code !== CacheQualityNoteCode.BELOW_CEILING_UNAVAILABLE;
+      const messageKey = QUALITY_NOTE_MESSAGES[code];
+      const actual = (typeof record?.actualQuality === "string" && record.actualQuality.trim())
+        || legacyMatch?.[1] || "";
+      if (code === CacheQualityNoteCode.BEST_WITHOUT_LOGIN) {
+        return {
+          text: actual ? UiStrings.message(messageKey, language, [actual]) : rawNote,
+          needsLoginSettings
+        };
+      }
+      const requested = (record?.requestedQuality ? CacheController.qualityLabel(record.requestedQuality, language) : "")
+        || legacyMatch?.[2] || "";
+      return {
+        text: actual && requested ? UiStrings.message(messageKey, language, [actual, requested]) : rawNote,
+        needsLoginSettings
+      };
+    }
+
+    /**
+     * Formats queue row metadata with watch/part identity instead of repeating
+     * the popup's `"Current part"` scope label.
+     *
+     * @param {Record<string, any>} job
+     * @param {string} language
+     * @param {CacheTargetRecord | null | undefined} currentTarget
+     * @returns {string}
+     */
+    static formatJobMeta(job, language, currentTarget = null) {
+      const metaParts = [];
+      if (job?.watchId && !CacheTarget.matches(job, currentTarget)) {
+        metaParts.push(job.watchId);
+      }
+      if (Number.isInteger(job?.page) && (job.page > 1 || job.scope === CacheScope.ALL_PARTS)) {
+        metaParts.push(`P${job.page}`);
+      }
+      if (job?.scope === CacheScope.COLLECTION) {
+        metaParts.push(CacheController.scopeLabel(CacheScope.COLLECTION, language));
+      }
+      const isCompleted = job?.state === CacheJobState.COMPLETED;
+      const isDownloading = job?.state === CacheJobState.DOWNLOADING;
+      const showProgress = isDownloading || job?.state === CacheJobState.MERGING;
+      if (isCompleted && job?.actualQuality) {
+        metaParts.push(job.actualQuality);
+      } else if (job?.requestedQuality) {
+        metaParts.push(CacheController.qualityLabel(job.requestedQuality, language));
+      }
+      metaParts.push(CacheController.jobStateLabel(job?.state, language));
+      if (showProgress && Number.isFinite(job.progress)) metaParts.push(`${Math.round(job.progress)}%`);
+      if (isDownloading && job.speed) metaParts.push(job.speed);
+      const eta = isDownloading ? formatEta(job.eta) : "";
+      if (eta) metaParts.push(UiStrings.message(UiMessage.CACHE_ETA_LABEL, language, [eta]));
+      return metaParts.join(" · ");
+    }
+
     static needsBatchConfirmation(count) { return Number.isFinite(count) && count > CACHE_BATCH_CONFIRM_THRESHOLD; }
 
     subscribe(listener) {
@@ -301,25 +654,30 @@
     currentTarget() { return CacheTarget.fromUrl(this.context().href); }
 
     /**
-     * Returns the current route's active job and recognized completed entry.
-     * Falls back to a completed job only before scanned entries settle so
-     * entries deleted from disk are never resurrected.
+     * Returns the current route's active job, unhandled failed job, and
+     * recognized completed entry. Falls back to a completed job only before
+     * scanned entries settle so entries deleted from disk are never resurrected.
      */
     currentRouteMatch() {
       const target = this.currentTarget();
-      if (!target) return { target: null, activeJob: null, completedEntry: null };
+      if (!target) return { target: null, activeJob: null, completedEntry: null, failedJob: null };
       const activeJob = this.jobs.find((job) => CachePoller.isActiveJob(job) && CacheTarget.matches(job, target)) ?? null;
+      const failedJob = !activeJob
+        ? (this.jobs.find((job) => job.state === CacheJobState.FAILED && CacheTarget.matches(job, target)) ?? null)
+        : null;
       let completedEntry = this.entries.find((entry) => entry.recognized !== false && CacheTarget.matches(entry, target)) ?? null;
       if (!completedEntry && (!this.entriesLoaded || this.pendingEntryRefresh)) {
         const job = this.jobs.find((c) => c.state === CacheJobState.COMPLETED && c.entryId && CacheTarget.matches(c, target));
         if (job) {
           completedEntry = {
             id: job.entryId, recognized: true, watchId: job.watchId, page: job.page ?? null,
-            title: job.title, actualQuality: job.actualQuality ?? null, qualityNote: job.qualityNote ?? null
+            title: job.title, requestedQuality: job.requestedQuality ?? null,
+            actualQuality: job.actualQuality ?? null, qualityNote: job.qualityNote ?? null,
+            qualityNoteCode: job.qualityNoteCode ?? null
           };
         }
       }
-      return { target, activeJob, completedEntry };
+      return { target, activeJob, completedEntry, failedJob };
     }
 
     /** Resolves deduplicated cache job items for one closed scope. */
@@ -575,7 +933,12 @@
     /** Merges newly enqueued or retried jobs into the snapshot and arms polling. */
     mergeJobs(updatedJobs) {
       if (!Array.isArray(updatedJobs) || updatedJobs.length === 0) return;
-      const byId = new Map(this.jobs.map((job) => [job.id, job]));
+      const activeTargets = updatedJobs.filter((job) => CachePoller.isActiveJob(job) && job?.watchId);
+      const byId = new Map(
+        this.jobs
+          .filter((job) => !(job.state === CacheJobState.FAILED && activeTargets.some((next) => CacheTarget.matches(job, next))))
+          .map((job) => [job.id, job])
+      );
       for (const job of updatedJobs) {
         if (!job?.id) continue;
         if (CachePoller.isActiveJob(job)) this.seenCompletedJobIds.delete(job.id);
@@ -640,6 +1003,28 @@
       return response;
     }
 
+    /** Removes one finished or failed job record without deleting cached media files. */
+    async removeJob(jobId) {
+      const response = await this.runChecked(() => this.client.removeJob(jobId));
+      if (!this.disposed && this.enabled && response?.ok) {
+        this.jobs = this.jobs.filter((job) => job.id !== jobId);
+        this.poller.setHasActiveJobs(CachePoller.hasActiveJobs(this.jobs));
+        this.notify();
+      }
+      return response;
+    }
+
+    /** Removes all completed and failed job records while leaving active jobs and cached files intact. */
+    async clearFinishedJobs() {
+      const response = await this.runChecked(() => this.client.clearFinishedJobs());
+      if (!this.disposed && this.enabled && response?.ok) {
+        this.jobs = this.jobs.filter((job) => !isFinishedJob(job));
+        this.poller.setHasActiveJobs(CachePoller.hasActiveJobs(this.jobs));
+        this.notify();
+      }
+      return response;
+    }
+
     openEntry(entryId) { return this.runChecked(() => this.client.openEntry(entryId)); }
     revealEntry(entryId) { return this.runChecked(() => this.client.revealEntry(entryId)); }
 
@@ -658,6 +1043,7 @@
     revealFolder() { return this.runChecked(() => this.client.revealFolder()); }
     clearTemp() { return this.runChecked(() => this.client.clearTemp()); }
     openPanel() { this.options.onOpenPanel?.(); }
+    openSettings() { this.options.onOpenSettings?.(); }
 
     destroy() {
       this.disposed = true;
@@ -683,6 +1069,7 @@
       this.unsubscribe = null;
       this.labels = new Map();
       this.portDirty = false;
+      this.tokenDirty = false;
       this.loginDirty = false;
       this.folderDirty = false;
       this.savingFolder = false;
@@ -729,32 +1116,43 @@
 
     buildPairingSection(doc) {
       const section = settingsSection(doc, this.labels, UiMessage.CACHE_PAIRING_SECTION);
-      const token = inputRow(doc, this.labels, "cachePairingToken", UiMessage.CACHE_PAIRING_TOKEN_LABEL, "password", "bibilili-cache-input");
+      const onPairingEdit = () => {
+        this.tokenDirty = Boolean(this.tokenInput.value.trim());
+        this.portDirty = this.computePortDirty();
+        if (this.pairingFeedback?.ok) this.pairingFeedback = null;
+        this.syncPairingDirtyState(this.language);
+      };
+      const token = inputRow(doc, this.labels, "cachePairingToken", UiMessage.CACHE_PAIRING_TOKEN_LABEL, "password", "bibilili-cache-input", onPairingEdit);
       token.input.autocomplete = "off";
-      const port = inputRow(doc, this.labels, "cachePort", UiMessage.CACHE_PORT_LABEL, "number", "bibilili-cache-input bibilili-cache-port-input", () => {
-        this.portDirty = true;
-      });
+      const port = inputRow(doc, this.labels, "cachePort", UiMessage.CACHE_PORT_LABEL, "number", "bibilili-cache-input bibilili-cache-port-input", onPairingEdit);
       Object.assign(port.input, { min: String(MIN_CACHE_PORT), max: String(MAX_CACHE_PORT), value: String(DEFAULT_CACHE_PORT) });
       const actions = el(doc, "div", "bibilili-cache-inline-actions");
-      this.pairingButton = actionBtn(doc, this.labels, "bibilili-settings-placement bibilili-cache-action", null, () => { void this.handlePairingSave(); });
+      this.pairingButton = actionBtn(doc, this.labels, SETTINGS_ACTION_BUTTON_CLASS, null, () => { void this.handlePairingSave(); });
       const fb = feedbackNodes(doc);
       actions.append(this.pairingButton, fb.status);
       Object.assign(this, { tokenInput: token.input, portInput: port.input, pairingStatus: fb.status, pairingDetails: fb.details });
+      const submitPairing = () => { void this.handlePairingSave(); };
+      bindEnterSubmit(token.input, () => this.pairingButton.disabled, submitPairing);
+      bindEnterSubmit(port.input, () => this.pairingButton.disabled, submitPairing);
       section.append(token.row, port.row, actions, fb.details.details);
       return section;
     }
 
     buildLoginSection(doc) {
       const section = settingsSection(doc, this.labels, UiMessage.CACHE_LOGIN_SECTION);
+      const onLoginEdit = () => {
+        this.loginDirty = this.computeLoginDirty();
+        if (this.loginFeedback?.ok) this.loginFeedback = null;
+        this.syncLoginDirtyState(this.language);
+      };
       const mode = selectRow(doc, this.labels, "cacheLoginMode", UiMessage.CACHE_LOGIN_MODE_LABEL, LOGIN_MODE_CHOICES, () => {
-        this.loginDirty = true;
         this.syncLoginVisibility();
+        onLoginEdit();
       });
-      const markDirty = () => { this.loginDirty = true; };
-      const browser = inputRow(doc, this.labels, "cacheLoginBrowser", UiMessage.CACHE_LOGIN_BROWSER_LABEL, "text", "bibilili-cache-input", markDirty);
-      const cookies = inputRow(doc, this.labels, "cacheLoginCookiesFile", UiMessage.CACHE_LOGIN_COOKIES_FILE_LABEL, "text", "bibilili-cache-input", markDirty);
+      const browser = inputRow(doc, this.labels, "cacheLoginBrowser", UiMessage.CACHE_LOGIN_BROWSER_LABEL, "text", "bibilili-cache-input", onLoginEdit);
+      const cookies = inputRow(doc, this.labels, "cacheLoginCookiesFile", UiMessage.CACHE_LOGIN_COOKIES_FILE_LABEL, "text", "bibilili-cache-input", onLoginEdit);
       const actions = el(doc, "div", "bibilili-cache-inline-actions");
-      this.loginSaveButton = actionBtn(doc, this.labels, "bibilili-settings-placement bibilili-cache-action",
+      this.loginSaveButton = actionBtn(doc, this.labels, SETTINGS_ACTION_BUTTON_CLASS,
         UiMessage.CACHE_LOGIN_SAVE_BUTTON, () => { void this.handleLoginSave(); });
       const fb = feedbackNodes(doc);
       actions.append(this.loginSaveButton, fb.status);
@@ -762,6 +1160,9 @@
         loginModeSelect: mode.select, browserRow: browser.row, browserInput: browser.input,
         cookiesFileRow: cookies.row, cookiesFileInput: cookies.input, loginStatus: fb.status, loginDetails: fb.details
       });
+      const submitLogin = () => { void this.handleLoginSave(); };
+      bindEnterSubmit(browser.input, () => this.loginSaveButton.disabled, submitLogin);
+      bindEnterSubmit(cookies.input, () => this.loginSaveButton.disabled, submitLogin);
       section.append(mode.row, browser.row, cookies.row, actions, fb.details.details,
         textNode(doc, this.labels, "p", UiMessage.CACHE_LOGIN_HINT, "bibilili-settings-hint"));
       return section;
@@ -801,21 +1202,77 @@
       const pathField = inputRow(
         doc, this.labels, "cacheFolderPath", UiMessage.CACHE_FOLDER_PATH_LABEL,
         "text", "bibilili-cache-input bibilili-cache-folder-input",
-        () => { this.folderDirty = true; }
+        () => {
+          this.folderDirty = this.computeFolderDirty();
+          if (this.folderFeedback?.ok) this.folderFeedback = null;
+          this.syncFolderDirtyState(this.language);
+        }
       );
       this.folderInput = pathField.input;
       const actions = el(doc, "div", "bibilili-cache-inline-actions");
-      this.folderSaveButton = actionBtn(doc, this.labels, "bibilili-settings-placement bibilili-cache-action",
+      this.folderSaveButton = actionBtn(doc, this.labels, SETTINGS_ACTION_BUTTON_CLASS,
         UiMessage.CACHE_FOLDER_SAVE_BUTTON, () => { void this.handleFolderSave(); });
-      this.revealFolderButton = actionBtn(doc, this.labels, "bibilili-settings-placement bibilili-cache-action",
+      this.revealFolderButton = actionBtn(doc, this.labels, SETTINGS_ACTION_BUTTON_CLASS,
         UiMessage.CACHE_REVEAL_BUTTON, () => { void this.handleRevealFolder(); });
-      this.clearTempButton = actionBtn(doc, this.labels, "bibilili-settings-placement bibilili-cache-action",
+      this.clearTempButton = actionBtn(doc, this.labels, SETTINGS_ACTION_BUTTON_CLASS,
         UiMessage.CACHE_CLEAR_TEMP_BUTTON, () => { void this.handleClearTemp(); });
+      bindEnterSubmit(this.folderInput, () => this.folderSaveButton.disabled, () => { void this.handleFolderSave(); });
       actions.append(this.folderSaveButton, this.revealFolderButton, this.clearTempButton);
       const fb = feedbackNodes(doc);
       Object.assign(this, { folderStatus: fb.status, folderDetails: fb.details });
       section.append(pathField.row, actions, fb.status, fb.details.details);
       return section;
+    }
+
+    computePortDirty() {
+      const expected = this.controller.pairing.loaded ? String(this.controller.pairing.port) : String(DEFAULT_CACHE_PORT);
+      return this.portInput.value.trim() !== expected;
+    }
+
+    computeLoginDirty() {
+      const saved = this.controller.status?.login;
+      if (!saved) return false;
+      const mode = this.loginModeSelect.value;
+      if (mode !== (saved.mode ?? CacheLoginMode.NONE)) return true;
+      if (mode === CacheLoginMode.BROWSER) return this.browserInput.value.trim() !== (saved.browser ?? "");
+      if (mode === CacheLoginMode.COOKIES_FILE) return this.cookiesFileInput.value.trim() !== (saved.cookiesFile ?? "");
+      return false;
+    }
+
+    computeFolderDirty() {
+      if (!this.controller.status) return false;
+      return this.folderInput.value.trim() !== (this.controller.status.cacheDir ?? "");
+    }
+
+    syncPairingDirtyState(language) {
+      const dirty = this.tokenDirty || this.portDirty;
+      setActionEmphasis(this.pairingButton, dirty);
+      this.renderFeedback(this.pairingFeedback, this.pairingStatus, this.pairingDetails, language, dirty);
+    }
+
+    syncLoginDirtyState(language) {
+      setActionEmphasis(this.loginSaveButton, this.loginDirty);
+      const loginError = !this.loginFeedback?.ok && this.loginFeedback?.error
+        ? this.loginFeedback.error
+        : this.controller.status?.login?.error ?? null;
+      this.renderFeedback(
+        loginError ? { ok: false, error: loginError } : this.loginFeedback,
+        this.loginStatus,
+        this.loginDetails,
+        language,
+        this.loginDirty
+      );
+    }
+
+    syncFolderDirtyState(language) {
+      setActionEmphasis(this.folderSaveButton, this.folderDirty);
+      if (this.folderFeedback?.ok && Number.isFinite(this.folderFeedback.removedCount)) {
+        this.folderStatus.dataset.state = "ok";
+        this.folderStatus.textContent = UiStrings.message(UiMessage.CACHE_TEMP_CLEARED, language, [String(this.folderFeedback.removedCount)]);
+        syncErrorDetails(this.folderDetails, null, language);
+      } else {
+        this.renderFeedback(this.folderFeedback, this.folderStatus, this.folderDetails, language, this.folderDirty);
+      }
     }
 
     updateCachePreference(key, value) {
@@ -829,6 +1286,7 @@
       this.pairingButton.disabled = false;
       if (response?.ok) {
         this.tokenInput.value = "";
+        this.tokenDirty = false;
         this.portDirty = false;
         this.pairingFeedback = { ok: true, messageKey: UiMessage.CACHE_PAIRING_SAVED_STATUS, error: null };
       } else {
@@ -916,7 +1374,9 @@
       this.tokenInput.placeholder = message(pairing.paired ? UiMessage.CACHE_PAIRING_SAVED_PLACEHOLDER : UiMessage.CACHE_PAIRING_TOKEN_PLACEHOLDER);
       this.pairingButton.textContent = message(pairing.paired ? UiMessage.CACHE_PAIRING_REPAIR_BUTTON : UiMessage.CACHE_PAIRING_SAVE_BUTTON);
       if (pairing.loaded && !this.portDirty && this.document.activeElement !== this.portInput) this.portInput.value = String(pairing.port);
-      this.renderFeedback(this.pairingFeedback, this.pairingStatus, this.pairingDetails, language);
+      this.tokenDirty = Boolean(this.tokenInput.value.trim());
+      this.portDirty = this.computePortDirty();
+      this.syncPairingDirtyState(language);
 
       this.browserInput.placeholder = message(UiMessage.CACHE_LOGIN_BROWSER_PLACEHOLDER);
       this.cookiesFileInput.placeholder = message(UiMessage.CACHE_LOGIN_COOKIES_FILE_PLACEHOLDER);
@@ -927,8 +1387,8 @@
         this.cookiesFileInput.value = status.login.cookiesFile ?? "";
       }
       this.syncLoginVisibility();
-      const loginError = !this.loginFeedback?.ok && this.loginFeedback?.error ? this.loginFeedback.error : status?.login?.error ?? null;
-      this.renderFeedback(loginError ? { ok: false, error: loginError } : this.loginFeedback, this.loginStatus, this.loginDetails, language);
+      this.loginDirty = this.computeLoginDirty();
+      this.syncLoginDirtyState(language);
 
       this.renderTool(this.ytdlpValue, this.ytdlpHint, status?.tools?.downloader ?? null, language);
       this.renderTool(this.ffmpegValue, this.ffmpegHint, status?.tools?.ffmpeg ?? null, language);
@@ -949,13 +1409,8 @@
       this.folderSaveButton.disabled = !canEditFolder || this.savingFolder;
       this.revealFolderButton.disabled = !canEditFolder;
       this.clearTempButton.disabled = !canEditFolder;
-      if (this.folderFeedback?.ok && Number.isFinite(this.folderFeedback.removedCount)) {
-        this.folderStatus.dataset.state = "ok";
-        this.folderStatus.textContent = message(UiMessage.CACHE_TEMP_CLEARED, [String(this.folderFeedback.removedCount)]);
-        syncErrorDetails(this.folderDetails, null, language);
-      } else {
-        this.renderFeedback(this.folderFeedback, this.folderStatus, this.folderDetails, language);
-      }
+      this.folderDirty = this.computeFolderDirty();
+      this.syncFolderDirtyState(language);
     }
 
     renderTool(valueEl, hintEl, tool, language) {
@@ -973,10 +1428,15 @@
       hintEl.hidden = tool.available;
     }
 
-    renderFeedback(feedback, statusEl, detailsParts, language) {
+    renderFeedback(feedback, statusEl, detailsParts, language, isDirty = false) {
       if (!feedback) {
-        statusEl.textContent = "";
-        delete statusEl.dataset.state;
+        if (isDirty) {
+          statusEl.dataset.state = "dirty";
+          statusEl.textContent = UiStrings.message(UiMessage.CACHE_UNSAVED_HINT, language);
+        } else {
+          statusEl.textContent = "";
+          delete statusEl.dataset.state;
+        }
         syncErrorDetails(detailsParts, null, language);
         return;
       }
@@ -1018,6 +1478,7 @@
       };
       this.language = "en";
       this.labels = new Map();
+      this.queue = null;
       this.jobRows = new Map();
       this.selectedQuality = CacheQuality.BEST;
       this.selectedScope = CacheScope.CURRENT_PART;
@@ -1055,10 +1516,17 @@
       const doc = this.document;
       this.panel.ensure();
       this.panel.root.id = CACHE_POPUP_ID;
-      this.statusNotice = createNoticeBox(doc);
+      this.statusNotice = createNoticeBox(doc, "bibilili-cache-notice", "status", {
+        onOpenSettings: () => this.openSettings()
+      });
       const body = el(doc, "div", "bibilili-cache-popup-body");
       body.append(this.statusNotice.box, this.buildCachedBanner(doc), this.buildControls(doc), this.buildQueueSection(doc));
       this.panel.root.append(this.buildHeader(doc), body, this.buildFooter(doc));
+    }
+
+    openSettings() {
+      this.panel.close(false);
+      this.controller.openSettings();
     }
 
     buildHeader(doc) {
@@ -1067,9 +1535,11 @@
       this.readinessBadge = el(doc, "span", "bibilili-cache-badge");
       this.retestButton = UiControl.button(doc, "bibilili-popup-close bibilili-cache-retest", () => { void this.controller.retest({ loadEntries: true }); });
       this.retestButton.append(UiControl.icon(doc, "refresh"));
+      this.settingsButton = UiControl.button(doc, "bibilili-popup-close bibilili-cache-settings-button", () => this.openSettings());
+      this.settingsButton.append(UiControl.icon(doc, "settings"));
       this.closeButton = UiControl.button(doc, "bibilili-popup-close", () => this.panel.close(true));
       this.closeButton.append(UiControl.icon(doc, "close"));
-      header.append(this.readinessBadge, this.retestButton, this.closeButton);
+      header.append(this.readinessBadge, this.retestButton, this.settingsButton, this.closeButton);
       return header;
     }
 
@@ -1077,8 +1547,10 @@
       this.cachedBox = el(doc, "div", "bibilili-cache-existing");
       this.cachedBox.hidden = true;
       this.cachedSummary = el(doc, "div", "bibilili-cache-existing-summary");
-      this.cachedQualityNote = el(doc, "p", "bibilili-cache-quality-note");
-      this.cachedQualityNote.hidden = true;
+      const noteRow = createQualityNoteRow(doc, () => this.openSettings());
+      this.cachedQualityNoteWrap = noteRow.wrap;
+      this.cachedQualityNote = noteRow.note;
+      this.cachedSettingsButton = noteRow.settingsButton;
       const actions = el(doc, "div", "bibilili-cache-inline-actions");
       const entryBtn = (msg, fn) => actionBtn(doc, this.labels, "bibilili-cache-secondary", msg, () => {
         const entry = this.controller.currentRouteMatch().completedEntry;
@@ -1086,11 +1558,8 @@
       });
       this.cachedOpenButton = entryBtn(UiMessage.CACHE_OPEN_BUTTON, (e) => this.controller.openEntry(e.id));
       this.cachedRevealButton = entryBtn(UiMessage.CACHE_REVEAL_BUTTON, (e) => this.controller.revealEntry(e.id));
-      this.cachedRecacheButton = actionBtn(doc, this.labels, "bibilili-cache-secondary", UiMessage.CACHE_RECACHE_BUTTON, () => {
-        void this.runAction(() => this.controller.recache(this.controller.currentRouteMatch().completedEntry, this.currentOptions()));
-      });
-      actions.append(this.cachedOpenButton, this.cachedRevealButton, this.cachedRecacheButton);
-      this.cachedBox.append(this.cachedSummary, this.cachedQualityNote, actions);
+      actions.append(this.cachedOpenButton, this.cachedRevealButton);
+      this.cachedBox.append(this.cachedSummary, this.cachedQualityNoteWrap, actions);
       return this.cachedBox;
     }
 
@@ -1130,20 +1599,25 @@
     }
 
     buildQueueSection(doc) {
-      const section = el(doc, "section", "bibilili-cache-queue-section");
-      section.append(textNode(doc, this.labels, "h3", UiMessage.CACHE_QUEUE_LABEL));
-      this.queueEmpty = textNode(doc, this.labels, "p", UiMessage.CACHE_QUEUE_EMPTY, "bibilili-cache-queue-empty");
-      this.queueList = el(doc, "ol", "bibilili-cache-queue-list");
-      section.append(this.queueEmpty, this.queueList);
-      return section;
+      this.queue = createQueueSection(doc, {
+        controller: this.controller,
+        runAction: (action) => this.runAction(action),
+        onOpenSettings: () => this.openSettings(),
+        showWhenEmpty: true
+      });
+      this.queueEmpty = this.queue.empty;
+      this.queueList = this.queue.list;
+      this.jobRows = this.queue.rows;
+      return this.queue.section;
     }
 
     buildFooter(doc) {
       const footer = el(doc, "div", "bibilili-cache-popup-footer");
-      this.openPanelButton = actionBtn(doc, this.labels, "bibilili-cache-footer-link", UiMessage.CACHE_OPEN_PANEL_BUTTON, () => {
+      this.openPanelButton = UiControl.button(doc, "bibilili-cache-footer-link", () => {
         this.panel.close(false);
         this.controller.openPanel();
       });
+      this.openPanelButton.append(UiControl.icon(doc, "library"), textNode(doc, this.labels, "span", UiMessage.CACHE_OPEN_PANEL_BUTTON));
       this.openFolderButton = UiControl.button(doc, "bibilili-cache-footer-link", () => { void this.runAction(() => this.controller.revealFolder()); });
       this.openFolderButton.append(UiControl.icon(doc, "folder"), textNode(doc, this.labels, "span", UiMessage.CACHE_OPEN_FOLDER_BUTTON));
       footer.append(this.openPanelButton, this.openFolderButton);
@@ -1166,12 +1640,32 @@
       const scopes = this.controller.availableScopes();
       const selected = scopes.find((entry) => entry.scope === this.selectedScope) ?? scopes[0];
       if (!selected) return;
+      if (this.selectedScope === CacheScope.CURRENT_PART) {
+        const { activeJob, completedEntry } = this.controller.currentRouteMatch();
+        if (activeJob) return;
+        if (completedEntry) {
+          await this.submitRecache(completedEntry);
+          return;
+        }
+      }
       if (CacheController.needsBatchConfirmation(selected.count)) {
         this.pendingConfirmCount = selected.count;
         this.render();
         return;
       }
       await this.submitStartCache();
+    }
+
+    async submitRecache(entry) {
+      this.pendingConfirmCount = 0;
+      this.submitting = true;
+      this.render();
+      try {
+        await this.runAction(() => this.controller.recache(entry, this.currentOptions()));
+      } finally {
+        this.submitting = false;
+        if (this.panel.isOpen) this.render();
+      }
     }
 
     async submitStartCache() {
@@ -1186,36 +1680,6 @@
       }
     }
 
-    createJobRow(jobId) {
-      const doc = this.document;
-      const row = el(doc, "li", "bibilili-cache-job-row");
-      const top = el(doc, "div", "bibilili-cache-job-top");
-      const title = el(doc, "span", "bibilili-cache-job-title");
-      const actions = el(doc, "div", "bibilili-cache-job-actions");
-      const rowBtn = (fn) => UiControl.button(doc, "bibilili-cache-row-button", fn);
-      const entryAction = (fn) => () => {
-        const job = this.controller.jobs.find((c) => c.id === jobId);
-        if (job?.entryId) void this.runAction(() => fn(job.entryId));
-      };
-      const cancelButton = rowBtn(() => { void this.runAction(() => this.controller.cancelJob(jobId)); });
-      const retryButton = rowBtn(() => { void this.runAction(() => this.controller.retryJob(jobId)); });
-      const openButton = rowBtn(entryAction((id) => this.controller.openEntry(id)));
-      const revealButton = rowBtn(entryAction((id) => this.controller.revealEntry(id)));
-      actions.append(cancelButton, retryButton, openButton, revealButton);
-      top.append(title, actions);
-      const meta = el(doc, "div", "bibilili-cache-job-meta");
-      const progressTrack = el(doc, "div", "bibilili-cache-progress");
-      const progressFill = el(doc, "div", "bibilili-cache-progress-fill");
-      progressTrack.append(progressFill);
-      const note = el(doc, "p", "bibilili-cache-quality-note");
-      note.hidden = true;
-      const errorText = el(doc, "p", "bibilili-cache-job-error");
-      errorText.hidden = true;
-      const errorDetails = createErrorDetails(doc);
-      row.append(top, meta, progressTrack, note, errorText, errorDetails.details);
-      return { row, title, meta, progressTrack, progressFill, note, errorText, errorDetails, cancelButton, retryButton, openButton, revealButton };
-    }
-
     /** Reconciles header, readiness, current-video controls, and queue rows in place. */
     render() {
       if (!this.panel.root) return;
@@ -1225,22 +1689,25 @@
       this.panel.root.setAttribute("aria-label", message(UiMessage.CACHE_LABEL));
       UiControl.setLabel(this.closeButton, message(UiMessage.CLOSE_LABEL));
       UiControl.setLabel(this.retestButton, message(UiMessage.CACHE_RETEST_BUTTON));
+      UiControl.setLabel(this.settingsButton, message(UiMessage.CACHE_OPEN_SETTINGS_BUTTON));
       syncLabels(this.labels, lang);
 
       const { checking, isReady, isConnected, jobs } = this.controller;
       this.retestButton.disabled = checking;
       renderReadinessStatus(this.readinessBadge, this.statusNotice, this.controller, lang, UiMessage.CACHE_CHECKING_LABEL);
 
-      const { completedEntry } = this.controller.currentRouteMatch();
+      const { activeJob, completedEntry } = this.controller.currentRouteMatch();
       this.cachedBox.hidden = !completedEntry;
       if (completedEntry) {
         this.cachedSummary.textContent = completedEntry.actualQuality
           ? message(UiMessage.CACHE_CACHED_SUMMARY, [completedEntry.actualQuality]) : message(UiMessage.CACHE_CACHED_LABEL);
-        this.cachedQualityNote.textContent = completedEntry.qualityNote ?? "";
-        this.cachedQualityNote.hidden = !completedEntry.qualityNote;
+        syncQualityNoteRow(
+          { wrap: this.cachedQualityNoteWrap, note: this.cachedQualityNote, settingsButton: this.cachedSettingsButton },
+          CacheController.localizeQualityNote(completedEntry, lang),
+          lang
+        );
         this.cachedOpenButton.disabled = !isConnected;
         this.cachedRevealButton.disabled = !isConnected;
-        this.cachedRecacheButton.disabled = !isReady || this.submitting;
       }
 
       const scopes = this.controller.availableScopes();
@@ -1257,8 +1724,21 @@
       this.coverInput.checked = this.cover;
 
       const count = activeScope?.count ?? 0;
-      this.startButton.textContent = count > 1 ? message(UiMessage.CACHE_START_COUNT_BUTTON, [String(count)]) : message(UiMessage.CACHE_START_BUTTON);
-      this.startButton.disabled = !isReady || count === 0 || this.submitting;
+      if (this.selectedScope === CacheScope.CURRENT_PART && activeJob) {
+        const stateLabel = CacheController.jobStateLabel(activeJob.state, lang);
+        this.startButton.textContent = activeJob.state === CacheJobState.DOWNLOADING && Number.isFinite(activeJob.progress)
+          ? `${stateLabel} · ${Math.round(activeJob.progress)}%`
+          : stateLabel;
+        this.startButton.disabled = true;
+      } else if (this.selectedScope === CacheScope.CURRENT_PART && completedEntry) {
+        this.startButton.textContent = message(UiMessage.CACHE_RECACHE_BUTTON);
+        this.startButton.disabled = !isReady || count === 0 || this.submitting;
+      } else {
+        this.startButton.textContent = count > 1
+          ? message(UiMessage.CACHE_START_COUNT_BUTTON, [String(count)])
+          : message(UiMessage.CACHE_START_BUTTON);
+        this.startButton.disabled = !isReady || count === 0 || this.submitting;
+      }
 
       const showConfirm = CacheController.needsBatchConfirmation(this.pendingConfirmCount);
       this.confirmBar.hidden = !showConfirm;
@@ -1271,7 +1751,7 @@
         syncErrorDetails(this.actionErrorDetails, localized.detail, lang);
       }
 
-      this.renderQueue(jobs, lang);
+      this.queue.render(jobs, lang);
       this.openFolderButton.disabled = !isConnected;
       if (this.panel.isOpen) this.panel.position();
     }
@@ -1292,81 +1772,12 @@
       if (!matches) this.scopeSelect.replaceChildren(...options);
     }
 
-    renderQueue(jobs, language) {
-      this.queueEmpty.hidden = jobs.length > 0;
-      const seen = new Set();
-      let previous = null;
-      for (const job of jobs) {
-        seen.add(job.id);
-        let parts = this.jobRows.get(job.id);
-        if (!parts) {
-          parts = this.createJobRow(job.id);
-          this.jobRows.set(job.id, parts);
-        }
-        UiControl.place(this.queueList, parts.row, previous);
-        previous = parts.row;
-        this.renderJobRow(parts, job, language);
-      }
-      for (const [id, parts] of this.jobRows) {
-        if (seen.has(id)) continue;
-        parts.row.remove();
-        this.jobRows.delete(id);
-      }
-    }
-
-    renderJobRow(parts, job, language) {
-      const message = (key, subs) => UiStrings.message(key, language, subs);
-      const title = job.title || job.watchId;
-      parts.row.dataset.state = job.state;
-      parts.title.textContent = title;
-      parts.title.title = title;
-
-      const isActive = CachePoller.isActiveJob(job);
-      const isFailed = job.state === CacheJobState.FAILED;
-      const isCompleted = job.state === CacheJobState.COMPLETED;
-      const isDownloading = job.state === CacheJobState.DOWNLOADING;
-      const showProgress = isDownloading || job.state === CacheJobState.MERGING;
-
-      const metaParts = [
-        CacheController.scopeLabel(job.scope, language),
-        CacheController.qualityLabel(job.requestedQuality, language),
-        CacheController.jobStateLabel(job.state, language)
-      ];
-      if (showProgress && Number.isFinite(job.progress)) metaParts.push(`${Math.round(job.progress)}%`);
-      if (isDownloading && job.speed) metaParts.push(job.speed);
-      const eta = isDownloading ? formatEta(job.eta) : "";
-      if (eta) metaParts.push(message(UiMessage.CACHE_ETA_LABEL, [eta]));
-      parts.meta.textContent = metaParts.join(" · ");
-
-      parts.progressTrack.hidden = !showProgress;
-      if (showProgress) {
-        const pct = Number.isFinite(job.progress) ? Math.max(0, Math.min(100, job.progress)) : (isDownloading ? 0 : 100);
-        parts.progressFill.style.width = `${pct}%`;
-      }
-      parts.note.hidden = !(isCompleted && job.qualityNote);
-      parts.note.textContent = isCompleted && job.qualityNote ? job.qualityNote : "";
-
-      const localized = isFailed && job.error ? CacheController.localizeError(job.error, language) : null;
-      parts.errorText.hidden = !localized;
-      parts.errorText.textContent = localized?.message ?? "";
-      syncErrorDetails(parts.errorDetails, localized?.detail ?? null, language);
-
-      const canFileAction = isCompleted && Boolean(job.entryId);
-      for (const [button, visible, key] of [
-        [parts.cancelButton, isActive, UiMessage.CACHE_CANCEL_BUTTON],
-        [parts.retryButton, isFailed, UiMessage.CACHE_RETRY_BUTTON],
-        [parts.openButton, canFileAction, UiMessage.CACHE_OPEN_BUTTON],
-        [parts.revealButton, canFileAction, UiMessage.CACHE_REVEAL_BUTTON]
-      ]) {
-        button.hidden = !visible;
-        UiControl.setTextButtonLabel(button, message(key));
-      }
-    }
-
     destroy() {
+      this.queue?.clear();
+      this.queue = null;
       this.panel.destroy();
       this.labels.clear();
-      this.jobRows.clear();
+      this.jobRows = new Map();
     }
 
     dispose() {
@@ -1393,6 +1804,7 @@
    * @property {(next: SettingsPreferenceRecord) => void} [onPreferencesChange] Persists extension preferences.
    * @property {() => CacheWatchContext} [getContext] Reads current watch route and source items.
    * @property {() => void} [onOpenPanel] Callback opening the full Cache Panel overlay.
+   * @property {() => void} [onOpenSettings] Callback opening Settings directly on the Cache tab.
    * @property {() => void} [onChange] Host notification when cache state updates.
    */
 
@@ -1412,7 +1824,8 @@
    */
 
   const CacheUiHelpers = Object.freeze({
-    el, textNode, actionBtn, syncLabels, createNoticeBox, syncErrorDetails, renderReadinessStatus, formatEta
+    el, textNode, actionBtn, syncLabels, createNoticeBox, syncErrorDetails, renderReadinessStatus,
+    createQualityNoteRow, syncQualityNoteRow, syncWatchTitleElement, createQueueSection, formatEta
   });
 
   window.__bibililiCache = Object.freeze({

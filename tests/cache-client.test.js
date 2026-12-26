@@ -11,6 +11,7 @@ const {
   CacheScope,
   CacheJobState,
   CacheLoginMode,
+  CacheQualityNoteCode,
   CacheErrorCode,
   CacheTarget,
   CacheClient,
@@ -38,6 +39,11 @@ test("closed cache enums match the bibilili-cache HTTP contract", () => {
     "canceled"
   ]);
   assert.deepEqual(Object.values(CacheLoginMode), ["none", "browser", "cookies_file"]);
+  assert.deepEqual(Object.values(CacheQualityNoteCode), [
+    "below_ceiling_no_login",
+    "below_ceiling_unavailable",
+    "best_without_login"
+  ]);
   assert.deepEqual(Object.values(CacheErrorCode), [
     "disconnected",
     "unauthorized",
@@ -115,6 +121,28 @@ test("CacheTarget derives canonical watch identities and archive pages from Bili
     CacheTarget.matches({ watchId: "ep9876", page: null }, { watchId: "ep9876" }),
     true
   );
+
+  assert.equal(CacheTarget.watchUrl({ watchId: "BV1xx411c7mD", page: 1 }), "https://www.bilibili.com/video/BV1xx411c7mD");
+  assert.equal(CacheTarget.watchUrl({ watchId: "BV1xx411c7mD", page: null }), "https://www.bilibili.com/video/BV1xx411c7mD");
+  assert.equal(CacheTarget.watchUrl({ watchId: "BV1xx411c7mD", page: 3 }), "https://www.bilibili.com/video/BV1xx411c7mD?p=3");
+  assert.equal(CacheTarget.watchUrl({ watchId: "av12345", page: 2 }), "https://www.bilibili.com/video/av12345?p=2");
+  assert.equal(CacheTarget.watchUrl({ watchId: "md100", page: null }), "https://www.bilibili.com/bangumi/media/md100");
+  assert.equal(CacheTarget.watchUrl({ watchId: "ep9876", page: null }), "https://www.bilibili.com/bangumi/play/ep9876");
+  assert.equal(CacheTarget.watchUrl({ watchId: "ss42", page: null }), "https://www.bilibili.com/bangumi/play/ss42");
+
+  for (const invalid of [
+    null,
+    {},
+    { watchId: "" },
+    { watchId: "bv1xx411c7mD" },
+    { watchId: "av0" },
+    { watchId: "BV1xx/../../evil" },
+    { watchId: "ep12?x=1" },
+    { watchId: "md" },
+    { watchId: "other123" }
+  ]) {
+    assert.equal(CacheTarget.watchUrl(invalid), null);
+  }
 });
 
 test("CacheClient routes all pairing ops and all 12 service endpoints through the background relay", async () => {
@@ -135,6 +163,8 @@ test("CacheClient routes all pairing ops and all 12 service endpoints through th
   await client.createJobs({ items: [{ watchId: "BV1xx411c7mD", page: 1 }], scope: CacheScope.CURRENT_PART });
   await client.cancelJob("job_1");
   await client.retryJob("job_1");
+  await client.removeJob("job_1");
+  await client.clearFinishedJobs();
   await client.entries();
   await client.openEntry("entry_1");
   await client.revealEntry("entry_1");
@@ -166,6 +196,8 @@ test("CacheClient routes all pairing ops and all 12 service endpoints through th
     },
     { type: CACHE_MESSAGE_TYPE, op: "request", payload: { method: "POST", path: "/api/v1/jobs/job_1/cancel" } },
     { type: CACHE_MESSAGE_TYPE, op: "request", payload: { method: "POST", path: "/api/v1/jobs/job_1/retry" } },
+    { type: CACHE_MESSAGE_TYPE, op: "request", payload: { method: "DELETE", path: "/api/v1/jobs/job_1" } },
+    { type: CACHE_MESSAGE_TYPE, op: "request", payload: { method: "POST", path: "/api/v1/jobs/clear-finished" } },
     { type: CACHE_MESSAGE_TYPE, op: "request", payload: { method: "GET", path: "/api/v1/entries" } },
     { type: CACHE_MESSAGE_TYPE, op: "request", payload: { method: "POST", path: "/api/v1/entries/entry_1/open" } },
     { type: CACHE_MESSAGE_TYPE, op: "request", payload: { method: "POST", path: "/api/v1/entries/entry_1/reveal" } },
@@ -183,7 +215,7 @@ test("CacheClient rejects unsafe resource ids before messaging and handles runti
   });
 
   for (const invalid of ["", ".", "..", "a/b", "id?x=1", null]) {
-    for (const method of ["cancelJob", "retryJob", "openEntry", "revealEntry", "deleteEntry"]) {
+    for (const method of ["cancelJob", "retryJob", "removeJob", "openEntry", "revealEntry", "deleteEntry"]) {
       const response = await client[method](invalid);
       assert.equal(response.ok, false);
       assert.equal(response.error.code, CacheErrorCode.INVALID_REQUEST);

@@ -12,8 +12,8 @@ const {
   CacheQuality, CacheContainer
 } = global.__bibililiStorageState;
 const {
-  CacheReadiness, CacheScope, CacheJobState, CacheLoginMode, CacheErrorCode,
-  CacheClient, CachePoller
+  CacheReadiness, CacheScope, CacheJobState, CacheLoginMode, CacheQualityNoteCode,
+  CacheErrorCode, CacheClient, CachePoller
 } = global.__bibililiCacheClient;
 const { CacheController, CachePopupView, CacheUiHelpers } = global.__bibililiCache;
 const { formatEta } = CacheUiHelpers;
@@ -745,6 +745,16 @@ test("CachePopupView handles readiness states, scope counts, >20 confirmation, c
         jobsSnapshot = jobsSnapshot.map((j) => (j.id === "job-failed" ? retried : j));
         return { ok: true, data: { job: retried } };
       }
+      if (method === "DELETE" && apiPath.startsWith("/api/v1/jobs/")) {
+        const id = apiPath.slice("/api/v1/jobs/".length);
+        jobsSnapshot = jobsSnapshot.filter((j) => j.id !== id);
+        return { ok: true, data: { removed: true } };
+      }
+      if (method === "POST" && apiPath === "/api/v1/jobs/clear-finished") {
+        const before = jobsSnapshot.length;
+        jobsSnapshot = jobsSnapshot.filter((j) => j.state !== CacheJobState.COMPLETED && j.state !== CacheJobState.FAILED);
+        return { ok: true, data: { removedCount: before - jobsSnapshot.length } };
+      }
       if (method === "POST" && /\/api\/v1\/entries\/.+\/(open|reveal)$/.test(apiPath)) {
         return { ok: true, data: { ok: true } };
       }
@@ -759,27 +769,32 @@ test("CachePopupView handles readiness states, scope counts, >20 confirmation, c
   await flushAsync();
   assert.equal(cachePopup.isOpen, true);
 
-  // Non-ready state shows badge + remedy and disables primary Cache button.
+  // Non-ready state shows badge, remedy, Cache settings shortcut, and disables primary button.
   assert.equal(cachePopup.readinessBadge.dataset.readiness, CacheReadiness.MISSING_FFMPEG);
   assert.equal(cachePopup.statusNotice.box.hidden, false);
   assert.equal(cachePopup.statusNotice.text.textContent, UiStrings.message(UiMessage.CACHE_MISSING_FFMPEG_REMEDY, "en"));
+  assert.equal(cachePopup.statusNotice.settingsButton.hidden, false);
   assert.equal(cachePopup.startButton.disabled, true);
 
-  // Retest transitions to Ready -> notice hides, Cache button enables.
+  // Retest transitions to Ready -> notice hides, settings shortcut hides, unified button shows Re-cache.
   serviceStatus = readyStatus();
   cachePopup.retestButton.dispatch("click");
   await flushAsync();
   assert.equal(cachePopup.readinessBadge.dataset.readiness, CacheReadiness.READY);
   assert.equal(cachePopup.statusNotice.box.hidden, true);
+  assert.equal(cachePopup.statusNotice.settingsButton.hidden, true);
   assert.equal(cachePopup.startButton.disabled, false);
+  assert.equal(cachePopup.startButton.textContent, UiStrings.message(UiMessage.CACHE_RECACHE_BUTTON, "en"));
 
-  // Completed entry banner shows actual quality, qualityNote, and Open/Reveal/Re-cache actions.
+  // Completed entry banner shows actual quality, localized qualityNote + login settings shortcut, Open/Reveal (no duplicate Re-cache).
   assert.equal(cachePopup.cachedBox.hidden, false);
   assert.equal(cachePopup.cachedSummary.textContent, "Cached · 480P");
+  assert.equal(cachePopup.cachedRecacheButton, undefined);
   assert.ok(cachePopup.cachedQualityNote.textContent.includes("without Bilibili login"));
+  assert.equal(cachePopup.cachedSettingsButton.hidden, false);
   cachePopup.cachedOpenButton.dispatch("click");
   cachePopup.cachedRevealButton.dispatch("click");
-  cachePopup.cachedRecacheButton.dispatch("click");
+  cachePopup.startButton.dispatch("click");
   await flushAsync();
   assert.ok(sent.some((m) => m.op === "request" && m.payload.path === "/api/v1/entries/entry-current/open"));
   assert.ok(sent.some((m) => m.op === "request" && m.payload.path === "/api/v1/entries/entry-current/reveal"));
@@ -788,6 +803,9 @@ test("CachePopupView handles readiness states, scope counts, >20 confirmation, c
   );
   assert.ok(recachePost);
   assert.deepEqual(recachePost.payload.body.items[0].watchId, "BV1xx411c7mD");
+  // While active re-cache is in flight on Current part, unified primary button disables and shows live state.
+  assert.equal(cachePopup.startButton.disabled, true);
+  assert.equal(cachePopup.startButton.textContent, UiStrings.message(UiMessage.CACHE_JOB_QUEUED, "en"));
 
   // Scope options display exact counts for All parts (3) and Collection (25).
   const scopeTexts = [...cachePopup.scopeSelect.children].map((opt) => [opt.value, opt.textContent]);
@@ -816,16 +834,26 @@ test("CachePopupView handles readiness states, scope counts, >20 confirmation, c
   assert.equal(batchPost.payload.body.scope, CacheScope.COLLECTION);
   assert.equal(batchPost.payload.body.items.length, 25);
 
-  // Queue rows show progress/speed/ETA, Cancel on active, Retry + expandable raw detail on failed, Open/Reveal on completed.
+  // Queue rows show watch identity, progress/speed/ETA, new-tab watch links, Cancel/Retry/Remove/Open/Reveal, and Clear finished.
+  assert.equal(cachePopup.queue.clearFinishedButton.hidden, false);
   const activeRow = cachePopup.jobRows.get("job-active");
+  assert.equal(activeRow.title.tagName, "a");
+  assert.equal(activeRow.title.target, "_blank");
+  assert.equal(activeRow.title.rel, "noopener noreferrer");
+  assert.equal(activeRow.title.href, "https://www.bilibili.com/video/BV1other00001");
+  assert.ok(activeRow.meta.textContent.includes("BV1other00001"));
+  assert.ok(!activeRow.meta.textContent.includes("Current part"));
   assert.ok(activeRow.meta.textContent.includes("62%"));
   assert.ok(activeRow.meta.textContent.includes("5.5MiB/s"));
   assert.ok(activeRow.meta.textContent.includes("ETA 1:15"));
   assert.equal(activeRow.cancelButton.hidden, false);
   assert.equal(activeRow.retryButton.hidden, true);
+  assert.equal(activeRow.removeButton.hidden, true);
 
   const failedRow = cachePopup.jobRows.get("job-failed");
   assert.equal(failedRow.retryButton.hidden, false);
+  assert.equal(failedRow.removeButton.hidden, false);
+  assert.equal(failedRow.errorSettingsButton.hidden, true);
   assert.equal(failedRow.errorText.textContent, UiStrings.message(UiMessage.CACHE_ERROR_DOWNLOADER_FAILED, "en"));
   assert.equal(failedRow.errorDetails.details.hidden, false);
   assert.equal(failedRow.errorDetails.body.textContent, "HTTP Error 412: Precondition Failed");
@@ -833,14 +861,21 @@ test("CachePopupView handles readiness states, scope counts, >20 confirmation, c
   const doneRow = cachePopup.jobRows.get("job-done");
   assert.equal(doneRow.openButton.hidden, false);
   assert.equal(doneRow.revealButton.hidden, false);
+  assert.equal(doneRow.removeButton.hidden, false);
+  assert.equal(doneRow.noteSettingsButton.hidden, false);
+  assert.ok(doneRow.meta.textContent.includes("480P"));
 
   activeRow.cancelButton.dispatch("click");
   failedRow.retryButton.dispatch("click");
+  doneRow.removeButton.dispatch("click");
   await flushAsync();
   assert.ok(sent.some((m) => m.op === "request" && m.payload.path === "/api/v1/jobs/job-active/cancel"));
   assert.ok(sent.some((m) => m.op === "request" && m.payload.path === "/api/v1/jobs/job-failed/retry"));
+  assert.ok(sent.some((m) => m.op === "request" && m.payload.method === "DELETE" && m.payload.path === "/api/v1/jobs/job-done"));
 
-  // Footer buttons: Open cache library opens CachePanel and closes popup; Open cache folder reveals folder.
+  // Footer buttons: both have icons; Open cache library opens CachePanel and closes popup; Open cache folder reveals folder.
+  assert.equal(cachePopup.openPanelButton.querySelector("svg")?.getAttribute("class"), "bibilili-local-icon");
+  assert.equal(cachePopup.openFolderButton.querySelector("svg")?.getAttribute("class"), "bibilili-local-icon");
   cachePopup.openFolderButton.dispatch("click");
   await flushAsync();
   assert.ok(sent.some((m) => m.op === "request" && m.payload.path === "/api/v1/folder/reveal"));
@@ -900,7 +935,7 @@ test("Local Cache action labels and popup UI update in place for zh-Hans and zh-
     layout.setLanguage(language);
     controller.setPreferences({ ...controller.preferences, language });
     assert.equal(button.getAttribute("aria-label"), expectedActionLabel);
-    assert.equal(cachePopup.openPanelButton.textContent, expectedPanelButton);
+    assert.equal(cachePopup.openPanelButton.querySelector("span").textContent, expectedPanelButton);
   }
 });
 
@@ -1166,4 +1201,266 @@ test("CacheSettingsView editable cache folder saves via PATCH, shows errors, and
   await cacheController.retest();
   await flushAsync();
   assert.equal(view.folderInput.value, "/Volumes/Media/Updated");
+});
+
+test("CacheController localizes coded and legacy quality notes, formats job metadata, and flags settings-actionable errors", async (t) => {
+  t.mock.method(global, "fetch", async (url) => ({ ok: true, json: async () => require(`../${url}`) }));
+  await UiStrings.loadSupported();
+
+  for (const code of [
+    CacheErrorCode.UNAUTHORIZED, CacheErrorCode.MISSING_DOWNLOADER, CacheErrorCode.MISSING_FFMPEG,
+    CacheErrorCode.CACHE_FOLDER_UNAVAILABLE, CacheErrorCode.COOKIE_SOURCE_ERROR, CacheErrorCode.LOGIN_REQUIRED
+  ]) {
+    assert.equal(CacheController.needsSettingsAction(code), true, `${code} needs settings`);
+  }
+  for (const code of [CacheErrorCode.DISCONNECTED, CacheErrorCode.DOWNLOADER_FAILED, CacheErrorCode.MERGE_FAILED, null]) {
+    assert.equal(CacheController.needsSettingsAction(code), false, `${code} does not need settings`);
+  }
+
+  // Typed qualityNoteCode takes precedence and localizes across en / zh-Hans / zh-Hant.
+  const codedNoLogin = CacheController.localizeQualityNote({
+    qualityNoteCode: CacheQualityNoteCode.BELOW_CEILING_NO_LOGIN,
+    actualQuality: "480P",
+    requestedQuality: CacheQuality.P1080
+  }, UiLanguage.SIMPLIFIED_CHINESE);
+  assert.equal(codedNoLogin.needsLoginSettings, true);
+  assert.equal(codedNoLogin.text, "已下载 480P（目标 1080P）；在缓存设置中配置 Bilibili 登录来源可获取更高画质。");
+
+  const codedUnavailable = CacheController.localizeQualityNote({
+    qualityNoteCode: CacheQualityNoteCode.BELOW_CEILING_UNAVAILABLE,
+    actualQuality: "720P",
+    requestedQuality: CacheQuality.P1080
+  }, UiLanguage.TRADITIONAL_CHINESE);
+  assert.equal(codedUnavailable.needsLoginSettings, false);
+  assert.equal(codedUnavailable.text, "已下載 720P（目標 1080P）；該影片目前沒有更高畫質。");
+
+  // Legacy v0.1.0 English strings parse and translate cleanly.
+  const legacyCases = [
+    [
+      "Downloaded 480P instead of 1080P; configure a Bilibili login source in Cache settings for higher streams.",
+      true,
+      "已下载 480P（目标 1080P）；在缓存设置中配置 Bilibili 登录来源可获取更高画质。"
+    ],
+    [
+      "Downloaded 720P instead of 1080P; higher streams were unavailable for this video.",
+      false,
+      "已下载 720P（目标 1080P）；该视频暂无更高画质。"
+    ],
+    [
+      "Downloaded 480P without Bilibili login; configure a browser profile or cookies file for 1080P and higher streams.",
+      true,
+      "未登录下载为 480P；配置浏览器配置文件或 cookies 文件可获取 1080P 及以上画质。"
+    ]
+  ];
+  for (const [qualityNote, needsLoginSettings, expectedZh] of legacyCases) {
+    const result = CacheController.localizeQualityNote({ qualityNote }, UiLanguage.SIMPLIFIED_CHINESE);
+    assert.equal(result.needsLoginSettings, needsLoginSettings);
+    assert.equal(result.text, expectedZh);
+  }
+  assert.deepEqual(CacheController.localizeQualityNote({ qualityNote: " Custom note " }, UiLanguage.ENGLISH), {
+    text: "Custom note",
+    needsLoginSettings: false
+  });
+  assert.deepEqual(CacheController.localizeQualityNote({ qualityNote: "" }, UiLanguage.ENGLISH), {
+    text: "",
+    needsLoginSettings: false
+  });
+
+  // formatJobMeta shows watchId when different from current route, P<n> for page>1 or all_parts, collection label, and actualQuality when completed.
+  const currentTarget = { watchId: "BV1xx411c7mD", page: 1 };
+  assert.equal(
+    CacheController.formatJobMeta({
+      watchId: "BV1xx411c7mD", page: 1, scope: CacheScope.CURRENT_PART,
+      requestedQuality: CacheQuality.P1080, actualQuality: "720P", state: CacheJobState.COMPLETED
+    }, UiLanguage.ENGLISH, currentTarget),
+    "720P · Completed"
+  );
+  assert.equal(
+    CacheController.formatJobMeta({
+      watchId: "BV1other00001", page: 1, scope: CacheScope.ALL_PARTS,
+      requestedQuality: CacheQuality.BEST, state: CacheJobState.DOWNLOADING, progress: 45, speed: "2MiB/s", eta: 10
+    }, UiLanguage.ENGLISH, currentTarget),
+    "BV1other00001 · P1 · Best available · Downloading · 45% · 2MiB/s · ETA 0:10"
+  );
+  assert.equal(
+    CacheController.formatJobMeta({
+      watchId: "BV1other00002", page: 2, scope: CacheScope.COLLECTION,
+      requestedQuality: CacheQuality.P720, state: CacheJobState.QUEUED
+    }, UiLanguage.ENGLISH, currentTarget),
+    "BV1other00002 · P2 · Collection · 720P · Queued"
+  );
+});
+
+test("watch bar surfaces failed job over cached entry, restores cached on removal, and settings shortcuts jump to Cache tab", async (t) => {
+  let jobsSnapshot = [
+    {
+      id: "job-fail-current",
+      watchId: "BV1xx411c7mD",
+      page: 1,
+      title: "Test Watch Video",
+      scope: CacheScope.CURRENT_PART,
+      requestedQuality: CacheQuality.P1080,
+      state: CacheJobState.FAILED,
+      error: { code: CacheErrorCode.LOGIN_REQUIRED, detail: "login needed" }
+    }
+  ];
+  const entriesSnapshot = [{
+    id: "entry-1", recognized: true, watchId: "BV1xx411c7mD", page: 1,
+    title: "Test Watch Video", actualQuality: "480P", qualityNote: null
+  }];
+  const { cacheController, cachePopup, settingsView, layout, sent } = await cacheUiFixture(t, {
+    viewMode: SettingsViewMode.FULLY_FLEDGED,
+    responder: async (message) => {
+      if (message.op !== "request") return undefined;
+      if (message.payload.method === "GET" && message.payload.path === "/api/v1/entries") {
+        return { ok: true, data: { entries: entriesSnapshot } };
+      }
+      if (message.payload.method === "GET" && message.payload.path === "/api/v1/jobs") {
+        return { ok: true, data: { jobs: jobsSnapshot } };
+      }
+      if (message.payload.method === "DELETE" && message.payload.path === "/api/v1/jobs/job-fail-current") {
+        jobsSnapshot = [];
+        return { ok: true, data: { removed: true } };
+      }
+      if (message.payload.method === "POST" && message.payload.path === "/api/v1/jobs/clear-finished") {
+        jobsSnapshot = [];
+        return { ok: true, data: { removedCount: 1 } };
+      }
+      return undefined;
+    }
+  });
+  t.mock.method(cachePopup.panel, "position", () => {});
+  t.mock.method(settingsView.panel, "position", () => {});
+
+  const button = layout.actionButtons.get(WatchActionKind.CACHE);
+  const badge = button.querySelector(".bibilili-cache-action-badge");
+
+  cacheController.entries = [...entriesSnapshot];
+  cacheController.entriesLoaded = true;
+  cacheController.jobs = [...jobsSnapshot];
+  cacheController.notify();
+
+  // Failed job takes precedence over cached entry on watch bar with error badge "!".
+  assert.equal(button.dataset.cacheState, "failed");
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.dataset.tone, "error");
+  assert.equal(badge.textContent, "!");
+  assert.equal(button.querySelector(".bibilili-action-count").textContent, "Failed");
+  assert.equal(button.getAttribute("aria-label"), "Cache: Failed");
+
+  // Open popup: failed row exposes inline Cache settings shortcut for LOGIN_REQUIRED.
+  button.dispatch("click");
+  await flushAsync();
+  const failedRow = cachePopup.jobRows.get("job-fail-current");
+  assert.equal(failedRow.errorSettingsButton.hidden, false);
+  failedRow.errorSettingsButton.dispatch("click");
+  await flushAsync();
+  assert.equal(cachePopup.isOpen, false);
+  assert.equal(settingsView.panel.isOpen, true);
+  assert.equal(settingsView.tab, SettingsTab.CACHE);
+
+  // Header settings button in popup also jumps directly to Settings -> Cache.
+  button.dispatch("click");
+  await flushAsync();
+  assert.equal(cachePopup.isOpen, true);
+  cachePopup.settingsButton.dispatch("click");
+  await flushAsync();
+  assert.equal(cachePopup.isOpen, false);
+  assert.equal(settingsView.panel.isOpen, true);
+  assert.equal(settingsView.tab, SettingsTab.CACHE);
+
+  // Removing the failed job restores cached badge ("ok" check icon) on the watch bar.
+  settingsView.panel.close();
+  await cacheController.removeJob("job-fail-current");
+  assert.equal(button.dataset.cacheState, "cached");
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.dataset.tone, "ok");
+  assert.equal(badge.textContent, "");
+  assert.equal(button.getAttribute("aria-label"), "Cache: Cached · 480P");
+
+  // Clear finished removes terminal jobs via POST /api/v1/jobs/clear-finished while keeping active jobs.
+  cacheController.jobs = [
+    { id: "job-active", watchId: "BV1a", page: 1, state: CacheJobState.DOWNLOADING },
+    { id: "job-done", watchId: "BV1b", page: 1, state: CacheJobState.COMPLETED }
+  ];
+  await cacheController.clearFinishedJobs();
+  assert.ok(sent.some((m) => m.op === "request" && m.payload.method === "POST" && m.payload.path === "/api/v1/jobs/clear-finished"));
+  assert.deepEqual(cacheController.jobs.map((j) => j.id), ["job-active"]);
+
+  // mergeJobs supersedes stale failed job for the same target immediately.
+  cacheController.jobs = [
+    { id: "old-fail", watchId: "BV1xx411c7mD", page: 1, state: CacheJobState.FAILED },
+    { id: "other-fail", watchId: "BV1other00009", page: 1, state: CacheJobState.FAILED }
+  ];
+  cacheController.mergeJobs([{ id: "new-queued", watchId: "BV1xx411c7mD", page: 1, state: CacheJobState.QUEUED }]);
+  assert.deepEqual(cacheController.jobs.map((j) => j.id), ["other-fail", "new-queued"]);
+});
+
+test("CacheSettingsView shows unsaved dirty indicators, clears on revert/save, and supports Enter-to-submit", async (t) => {
+  const { settingsView, anchor, sent } = await cacheUiFixture(t, {
+    viewMode: SettingsViewMode.FULLY_FLEDGED
+  });
+  t.mock.method(settingsView.panel, "position", () => {});
+
+  settingsView.toggle(anchor);
+  settingsView.selectTab(SettingsTab.CACHE);
+  await flushAsync();
+  const view = settingsView.cacheView;
+
+  // Initially clean -> no dirty hint and no primary button emphasis.
+  assert.equal(view.pairingStatus.dataset.state, undefined);
+  assert.ok(!view.pairingButton.className.includes("bibilili-cache-primary"));
+  assert.ok(!view.loginSaveButton.className.includes("bibilili-cache-primary"));
+  assert.ok(!view.folderSaveButton.className.includes("bibilili-cache-primary"));
+
+  // Typing port shows dirty hint + emphasis; reverting clears it.
+  view.portInput.value = "47130";
+  view.portInput.dispatch("input");
+  assert.equal(view.pairingStatus.dataset.state, "dirty");
+  assert.equal(view.pairingStatus.textContent, "Unsaved changes");
+  assert.ok(view.pairingButton.className.includes("bibilili-cache-primary"));
+
+  view.portInput.value = "47123";
+  view.portInput.dispatch("input");
+  assert.equal(view.pairingStatus.dataset.state, undefined);
+  assert.ok(!view.pairingButton.className.includes("bibilili-cache-primary"));
+
+  // IME composing Enter does not submit; real Enter submits pairing.
+  view.tokenInput.value = "tok-enter";
+  view.tokenInput.dispatch("input");
+  assert.ok(view.pairingButton.className.includes("bibilili-cache-primary"));
+  view.tokenInput.dispatch("keydown", { key: "Enter", isComposing: true, preventDefault() {} });
+  await flushAsync();
+  assert.equal(sent.filter((m) => m.op === "setPairing").length, 0);
+
+  let prevented = false;
+  view.tokenInput.dispatch("keydown", { key: "Enter", isComposing: false, preventDefault() { prevented = true; } });
+  await flushAsync();
+  assert.equal(prevented, true);
+  assert.equal(sent.filter((m) => m.op === "setPairing").length, 1);
+  assert.ok(!view.pairingButton.className.includes("bibilili-cache-primary"));
+  assert.equal(view.pairingStatus.dataset.state, "ok");
+
+  // Login section dirty + Enter-to-submit.
+  view.loginModeSelect.value = CacheLoginMode.BROWSER;
+  view.loginModeSelect.dispatch("change");
+  assert.equal(view.loginStatus.dataset.state, "dirty");
+  assert.ok(view.loginSaveButton.className.includes("bibilili-cache-primary"));
+  view.browserInput.value = "firefox";
+  view.browserInput.dispatch("input");
+  view.browserInput.dispatch("keydown", { key: "Enter", isComposing: false, preventDefault() {} });
+  await flushAsync();
+  assert.ok(sent.some((m) => m.op === "request" && m.payload.method === "PATCH" && m.payload.body?.login?.browser === "firefox"));
+  assert.ok(!view.loginSaveButton.className.includes("bibilili-cache-primary"));
+
+  // Folder section dirty + Enter-to-submit.
+  view.folderInput.value = "/tmp/cache-next";
+  view.folderInput.dispatch("input");
+  assert.equal(view.folderStatus.dataset.state, "dirty");
+  assert.ok(view.folderSaveButton.className.includes("bibilili-cache-primary"));
+  view.folderInput.dispatch("keydown", { key: "Enter", isComposing: false, preventDefault() {} });
+  await flushAsync();
+  assert.ok(sent.some((m) => m.op === "request" && m.payload.method === "PATCH" && m.payload.body?.cacheDir === "/tmp/cache-next"));
+  assert.ok(!view.folderSaveButton.className.includes("bibilili-cache-primary"));
+  assert.equal(view.folderStatus.dataset.state, "ok");
 });

@@ -1413,5 +1413,41 @@
   "cacheRecacheQueued": {
     "message": "已加入重新快取佇列。",
     "description": "Status text confirming a re-cache job was queued from the cache panel."
+  },
+  "cacheRemoveJobButton": {
+    "message": "移除",
+    "description": "Queue row action removing a finished or failed job record."
+  },
+  "cacheClearFinishedButton": {
+    "message": "清除已結束",
+    "description": "Queue header action removing all completed and failed job records."
+  },
+  "cacheOpenSettingsButton": {
+    "message": "快取設定",
+    "description": "Shortcut button opening Settings on the Cache tab."
+  },
+  "cacheOpenVideoButton": {
+    "message": "原影片",
+    "description": "Link opening the video's Bilibili watch page in a new tab."
+  },
+  "cacheQualityNoteBelowNoLogin": {
+    "message": "已下載 $1（目標 $2）；在快取設定中設定 Bilibili 登入來源可取得更高畫質。",
+    "description": "Quality note when a video downloaded below the requested ceiling without login; $1 is actual quality and $2 is requested ceiling."
+  },
+  "cacheQualityNoteBelowUnavailable": {
+    "message": "已下載 $1（目標 $2）；該影片目前沒有更高畫質。",
+    "description": "Quality note when a video downloaded below the requested ceiling because higher streams were unavailable; $1 is actual quality and $2 is requested ceiling."
+  },
+  "cacheQualityNoteBestNoLogin": {
+    "message": "未登入下載為 $1；設定瀏覽器設定檔或 cookies 檔案可取得 1080P 及以上畫質。",
+    "description": "Quality note when Best quality downloaded without login; $1 is actual quality."
+  },
+  "cacheUnsavedHint": {
+    "message": "有未儲存的變更",
+    "description": "Inline indicator shown when a Cache settings section has edits not yet saved."
+  },
+  "cacheSetupPairingPrompt": {
+    "message": "請在設定 → 快取中配對 bibilili-cache 以完成設定。",
+    "description": "Inline prompt shown after enabling Local cache before pairing the local service."
   }
 }
