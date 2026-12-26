@@ -1224,7 +1224,7 @@
   },
   "cacheLoginBrowserSelect": {
     "message": "浏览器",
-    "description": "Label for the list of detected browsers."
+    "description": "Label for the supported browser choices."
   },
   "cacheLoginBrowserPrompt": {
     "message": "请选择浏览器",
@@ -1234,9 +1234,17 @@
     "message": "配置文件",
     "description": "Label for the selected browser’s profiles."
   },
-  "cacheLoginProfilePrompt": {
-    "message": "请选择配置文件",
-    "description": "Prompt when a browser has multiple profiles."
+  "cacheLoginBrowserCurrent": {
+    "message": "$1（当前）",
+    "description": "Label for the current browser. $1 is its name."
+  },
+  "cacheLoginProfileAuto": {
+    "message": "自动选择",
+    "description": "Let yt-dlp choose a browser profile."
+  },
+  "cacheLoginAutoHint": {
+    "message": "yt-dlp 自动选择的配置文件可能与当前使用的不同。",
+    "description": "Shown when yt-dlp chooses the profile."
   },
   "cacheLoginManual": {
     "message": "手动输入",
@@ -1247,11 +1255,11 @@
     "description": "Shown while looking for browser profiles."
   },
   "cacheLoginNoProfiles": {
-    "message": "未找到配置文件，请手动输入浏览器和可选的配置文件名。",
+    "message": "未找到配置文件。可由 yt-dlp 自动选择，结果可能与当前使用的配置文件不同。",
     "description": "Fallback when no supported browser profiles were found."
   },
   "cacheLoginScanFailed": {
-    "message": "无法获取配置文件列表，请手动输入或重新测试连接。",
+    "message": "无法获取配置文件列表。可使用自动选择、手动输入或重新测试连接。",
     "description": "Fallback when the service cannot list profiles."
   },
   "cacheLoginBrowserLabel": {

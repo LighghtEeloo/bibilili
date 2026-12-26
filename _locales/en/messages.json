@@ -1224,7 +1224,7 @@
   },
   "cacheLoginBrowserSelect": {
     "message": "Browser",
-    "description": "Label for the list of detected browsers."
+    "description": "Label for the supported browser choices."
   },
   "cacheLoginBrowserPrompt": {
     "message": "Choose a browser",
@@ -1234,9 +1234,17 @@
     "message": "Profile",
     "description": "Label for the selected browser’s profiles."
   },
-  "cacheLoginProfilePrompt": {
-    "message": "Choose a profile",
-    "description": "Prompt when a browser has multiple profiles."
+  "cacheLoginBrowserCurrent": {
+    "message": "$1 (current)",
+    "description": "Label for the current browser. $1 is its name."
+  },
+  "cacheLoginProfileAuto": {
+    "message": "Automatic",
+    "description": "Let yt-dlp choose a browser profile."
+  },
+  "cacheLoginAutoHint": {
+    "message": "yt-dlp may choose a different profile from the one you’re using.",
+    "description": "Shown when yt-dlp chooses the profile."
   },
   "cacheLoginManual": {
     "message": "Enter manually",
@@ -1247,11 +1255,11 @@
     "description": "Shown while looking for browser profiles."
   },
   "cacheLoginNoProfiles": {
-    "message": "No profiles found. Enter the browser and optional profile manually.",
+    "message": "No profiles found. Automatic lets yt-dlp choose a profile, which may differ from your current one.",
     "description": "Fallback when no supported browser profiles were found."
   },
   "cacheLoginScanFailed": {
-    "message": "Profile list unavailable. Enter it manually or retest the connection.",
+    "message": "Profile list unavailable. Use Automatic, enter a profile manually, or retest the connection.",
     "description": "Fallback when the service cannot list profiles."
   },
   "cacheLoginBrowserLabel": {

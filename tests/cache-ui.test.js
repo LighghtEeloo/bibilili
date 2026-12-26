@@ -462,8 +462,9 @@ function choose(select, value) {
   select.dispatch("change");
 }
 
-async function profileSettings(t, responder) {
+async function profileSettings(t, responder, navigator = {}) {
   const fixture = await cacheUiFixture(t, { responder });
+  fixture.document.defaultView = { navigator };
   const { settingsView, anchor } = fixture;
   t.mock.method(settingsView.panel, "position", () => {});
   settingsView.toggle(anchor);
@@ -471,6 +472,61 @@ async function profileSettings(t, responder) {
   await flushAsync();
   return { ...fixture, view: settingsView.cacheView };
 }
+
+for (const [id, navigator] of [
+  ["chrome", { userAgentData: { brands: [{ brand: "Google Chrome" }] } }],
+  ["chrome", { userAgent: "Chrome/142.0 Safari/537.36" }],
+  ["edge", { userAgent: "Chrome/142.0 Safari/537.36 Edg/142.0" }],
+  ["edge", { userAgentData: { brands: [{ brand: "Microsoft Edge" }] } }],
+  ["brave", { userAgent: "Chrome/142.0", brave: { isBrave: async () => true } }],
+  ["brave", { userAgentData: { brands: [{ brand: "Brave" }] } }],
+  ["firefox", { userAgent: "Gecko/20100101 Firefox/146.0" }]
+]) {
+  test(`browser login detects ${id} and saves Automatic with an empty list (${navigator.userAgent ?? "brands"})`, async (t) => {
+    const { view, sent } = await profileSettings(t, (msg) => {
+      if (msg.payload?.path === profilePath) return { ok: true, data: { profiles: [] } };
+    }, navigator);
+    choose(view.loginModeSelect, CacheLoginMode.BROWSER);
+    await flushAsync();
+    const { browser, profile, manual } = view.picker;
+    assert.equal(browser.select.value, id);
+    assert.ok(!browser.row.parentElement.hidden);
+    assert.equal(profile.row.parentElement.hidden, false);
+    assert.equal(manual.row.parentElement.hidden, true);
+    const current = browser.select.children.find((option) => option.value === id);
+    assert.match(current.textContent, /\(current\)$/);
+    view.render(UiLanguage.SIMPLIFIED_CHINESE);
+    assert.match(current.textContent, /（当前）$/);
+    assert.equal(profile.select.firstChild.textContent, "自动选择");
+    assert.equal(view.loginSaveButton.disabled, false);
+    assert.ok(!sent.some((m) => m.payload?.method === "PATCH"));
+    await view.handleLoginSave();
+    assert.deepEqual(sent.find((m) => m.payload?.method === "PATCH").payload.body.login,
+      { mode: "browser", browser: id, cookiesFile: null });
+    assert.equal(view.loginDirty, false);
+  });
+}
+
+test("a late scan preserves manual edits and switching to an unlisted browser works", async (t) => {
+  const pending = Promise.withResolvers();
+  const { view } = await profileSettings(t, (msg) => {
+    if (msg.payload?.path === profilePath) return pending.promise;
+  }, { userAgent: "Firefox/146.0" });
+  choose(view.loginModeSelect, CacheLoginMode.BROWSER);
+  const { browser, manual } = view.picker;
+  choose(browser.select, "manual");
+  manual.input.value = "chrome:Default";
+  manual.input.dispatch("input");
+  pending.resolve({ ok: true, data: { profiles: detectedProfiles } });
+  await flushAsync();
+  assert.equal(browser.select.value, "manual");
+  assert.equal(view.picker.value, "chrome:Default");
+  choose(browser.select, "brave");
+  assert.equal(view.picker.value, "brave");
+  assert.match(view.profileHint.textContent, /No profiles/);
+  choose(browser.select, "chrome");
+  assert.match(view.profileHint.textContent, /yt-dlp/);
+});
 
 test("browser login discovers on demand, filters profiles, and saves only the directory identifier", async (t) => {
   const { view, sent, cacheController } = await profileSettings(t, (msg) => {
@@ -481,28 +537,29 @@ test("browser login discovers on demand, filters profiles, and saves only the di
   choose(view.loginModeSelect, CacheLoginMode.BROWSER);
   await flushAsync();
   const { browser, profile, manual } = view.picker;
-  assert.deepEqual(browser.select.children.map((o) => o.value), ["", "chrome", "firefox", "manual"]);
+  assert.deepEqual(browser.select.children.map((o) => o.value), ["", "chrome", "edge", "brave", "firefox", "manual"]);
   assert.equal(browser.select.value, "");
   assert.equal(manual.row.parentElement.hidden, true);
   assert.equal(view.loginSaveButton.disabled, true);
-  choose(browser.select, "chrome");
-  assert.deepEqual(profile.select.children.map((o) => o.textContent), ["Choose a profile", "Home (Default)", "工作 (Profile 1)"]);
-  assert.equal(profile.select.value, "");
   await view.handleLoginSave();
   assert.ok(!sent.some((m) => m.payload?.method === "PATCH"));
+  choose(browser.select, "chrome");
+  assert.deepEqual(profile.select.children.map((o) => o.textContent), ["Automatic", "Home (Default)", "工作 (Profile 1)"]);
+  assert.equal(view.picker.value, "chrome");
   choose(profile.select, "Profile 1");
   assert.equal(view.loginSaveButton.disabled, false);
   choose(browser.select, "firefox");
-  assert.equal(profile.select.value, "ab123456.default-release");
+  assert.equal(view.picker.value, "firefox");
+  choose(profile.select, "ab123456.default-release");
   assert.equal(view.picker.value, "firefox:ab123456.default-release");
   assert.equal(profile.select.children.length, 2);
   choose(browser.select, "chrome");
-  assert.equal(view.loginSaveButton.disabled, true);
+  assert.equal(view.picker.value, "chrome");
   choose(profile.select, "Profile 1");
   cacheController.notify();
   view.render(UiLanguage.SIMPLIFIED_CHINESE);
   assert.equal(browser.row.firstChild.textContent, "浏览器");
-  assert.equal(profile.select.firstChild.textContent, "请选择配置文件");
+  assert.equal(profile.select.firstChild.textContent, "自动选择");
   view.render(UiLanguage.TRADITIONAL_CHINESE);
   assert.equal(browser.select.lastChild.textContent, "手動輸入");
   assert.equal(view.loginDirty, true);
@@ -539,7 +596,7 @@ test("browser login restores exact matches, preserves missing profiles, and surv
   assert.equal(view.browserInput.value, login.browser);
   assert.equal(view.loginDirty, false);
   choose(browser.select, "chrome");
-  assert.equal(profile.select.value, "Default");
+  choose(profile.select, "Default");
   profiles = null;
   await cacheController.retest();
   await flushAsync();
@@ -550,20 +607,20 @@ test("browser login restores exact matches, preserves missing profiles, and surv
   assert.ok(!sent.some((m) => m.payload?.method === "PATCH"));
 });
 
-test("browser-only specs remain manual with an empty list or a single detected profile", async (t) => {
+test("saved browser-only specs stay automatic even when the current browser differs", async (t) => {
   let profiles = [];
   const { view, cacheController } = await profileSettings(t, (msg) => {
     if (msg.payload?.path === "/api/v1/status") return { ok: true, data: readyStatus({
       login: { mode: "browser", browser: "chrome", cookiesFile: null }
     }) };
     if (msg.payload?.path === profilePath) return { ok: true, data: { profiles } };
-  });
+  }, { userAgent: "Firefox/146.0" });
   assert.match(view.profileHint.textContent, /No profiles/);
-  assert.equal(view.browserInput.value, "chrome");
+  assert.equal(view.picker.browser.select.value, "chrome");
   profiles = [detectedProfiles[0]];
   await cacheController.retest();
   await flushAsync();
-  assert.equal(view.picker.browser.select.value, "manual");
+  assert.equal(view.picker.browser.select.value, "chrome");
   assert.equal(view.picker.value, "chrome");
   assert.equal(view.loginDirty, false);
 });
@@ -574,13 +631,14 @@ test("late profile results cannot replace a newer lookup or change cookies file 
   const { view } = await profileSettings(t, (msg) => {
     if (msg.payload?.path === profilePath) return ++scans === 1 ? first.promise
       : { ok: true, data: { profiles: [detectedProfiles[2]] } };
-  });
+  }, { userAgent: "Firefox/146.0" });
   choose(view.loginModeSelect, CacheLoginMode.BROWSER);
   choose(view.loginModeSelect, CacheLoginMode.COOKIES_FILE);
   assert.equal(view.profileHint.hidden, true);
   assert.equal(view.browserRow.hidden, true);
   choose(view.loginModeSelect, CacheLoginMode.BROWSER);
   await flushAsync();
+  choose(view.picker.profile.select, "ab123456.default-release");
   assert.equal(view.picker.value, "firefox:ab123456.default-release");
   first.resolve({ ok: true, data: { profiles: [detectedProfiles[0]] } });
   await flushAsync();
@@ -667,6 +725,7 @@ test("CacheSettingsView renders readiness remedies, pairing without leaking toke
   view.loginModeSelect.dispatch("change");
   assert.equal(view.browserRow.hidden, false);
   assert.equal(view.cookiesFileRow.hidden, true);
+  choose(view.picker.browser.select, "manual");
   view.browserInput.value = "chrome:Default";
   view.browserInput.dispatch("input");
   view.loginSaveButton.dispatch("click");
@@ -1585,6 +1644,7 @@ test("CacheSettingsView shows unsaved dirty indicators, clears on revert/save, a
   view.loginModeSelect.dispatch("change");
   assert.equal(view.loginStatus.dataset.state, "dirty");
   assert.ok(view.loginSaveButton.className.includes("bibilili-cache-primary"));
+  choose(view.picker.browser.select, "manual");
   view.browserInput.value = "firefox";
   view.browserInput.dispatch("input");
   view.browserInput.dispatch("keydown", { key: "Enter", isComposing: false, preventDefault() {} });

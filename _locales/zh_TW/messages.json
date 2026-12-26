@@ -1224,7 +1224,7 @@
   },
   "cacheLoginBrowserSelect": {
     "message": "瀏覽器",
-    "description": "Label for the list of detected browsers."
+    "description": "Label for the supported browser choices."
   },
   "cacheLoginBrowserPrompt": {
     "message": "請選擇瀏覽器",
@@ -1234,9 +1234,17 @@
     "message": "設定檔",
     "description": "Label for the selected browser’s profiles."
   },
-  "cacheLoginProfilePrompt": {
-    "message": "請選擇設定檔",
-    "description": "Prompt when a browser has multiple profiles."
+  "cacheLoginBrowserCurrent": {
+    "message": "$1（目前）",
+    "description": "Label for the current browser. $1 is its name."
+  },
+  "cacheLoginProfileAuto": {
+    "message": "自動選擇",
+    "description": "Let yt-dlp choose a browser profile."
+  },
+  "cacheLoginAutoHint": {
+    "message": "yt-dlp 自動選擇的設定檔可能與目前使用的不同。",
+    "description": "Shown when yt-dlp chooses the profile."
   },
   "cacheLoginManual": {
     "message": "手動輸入",
@@ -1247,11 +1255,11 @@
     "description": "Shown while looking for browser profiles."
   },
   "cacheLoginNoProfiles": {
-    "message": "找不到設定檔，請手動輸入瀏覽器和選填的設定檔名稱。",
+    "message": "找不到設定檔。可由 yt-dlp 自動選擇，結果可能與目前使用的設定檔不同。",
     "description": "Fallback when no supported browser profiles were found."
   },
   "cacheLoginScanFailed": {
-    "message": "無法取得設定檔清單，請手動輸入或重新測試連線。",
+    "message": "無法取得設定檔清單。可使用自動選擇、手動輸入或重新測試連線。",
     "description": "Fallback when the service cannot list profiles."
   },
   "cacheLoginBrowserLabel": {

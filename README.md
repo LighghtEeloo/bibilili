@@ -70,10 +70,10 @@ Cache is off by default: enable **Local cache** in **Settings → Features**
 to pair. Idle watch pages make no local-cache requests.
 
 For signed-in downloads, choose **Browser profile** in **Settings → Cache**.
-Select a browser and the profile you use for Bilibili, then choose **Apply**.
-The paired service looks in standard Chrome, Edge, Brave, and Firefox locations.
-Use **Enter manually** for other supported browser specifications. If the list
-is unavailable, the manual field appears automatically.
+The extension preselects the current browser when recognized. Choose a profile
+from the standard Chrome, Edge, Brave, or Firefox locations, then choose **Apply**.
+**Automatic** lets yt-dlp pick a profile, which may differ from your current one.
+**Enter manually** accepts other supported browser specifications.
 
 ## Privacy
 

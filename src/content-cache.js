@@ -1058,6 +1058,18 @@
     ["chrome", "Google Chrome"], ["edge", "Microsoft Edge"], ["brave", "Brave"], ["firefox", "Firefox"]
   ]);
 
+  /** Best-effort identification only. Chromium derivatives can share Chrome’s user agent. */
+  function detectCacheBrowser(navigator) {
+    const ua = navigator?.userAgent ?? "";
+    const brands = navigator?.userAgentData?.brands?.map(({ brand }) => brand) ?? [];
+    if (/Firefox\//u.test(ua)) return "firefox";
+    if (brands.includes("Microsoft Edge") || /Edg\//u.test(ua)) return "edge";
+    if (brands.includes("Brave") || typeof navigator?.brave?.isBrave === "function") return "brave";
+    if (brands.includes("Google Chrome")) return "chrome";
+    if (!brands.length && /Chrome\//u.test(ua) && !/(?:OPR|Vivaldi|Chromium)\//u.test(ua)) return "chrome";
+    return "";
+  }
+
   /** @typedef {{browser: string, profile: string, name: string}} BrowserProfile */
 
   /** Keeps local profile names and the manual specification out of the watch page’s light DOM. */
@@ -1066,25 +1078,27 @@
       this.host = el(doc, "div", "bibilili-cache-picker");
       const root = this.host.attachShadow({ mode: "closed" });
       this.profiles = [];
-      this.browsers = [];
+      this.current = detectCacheBrowser(doc.defaultView?.navigator);
       this.browser = selectRow(doc, labels, "cacheBrowser", UiMessage.CACHE_LOGIN_BROWSER_SELECT, [
         { kind: "", message: UiMessage.CACHE_LOGIN_BROWSER_PROMPT },
+        ...[...BROWSER_NAMES.keys()].map((kind) => ({ kind })),
         { kind: "manual", message: UiMessage.CACHE_LOGIN_MANUAL }
       ], (browser) => {
-        if (browser === "manual") this.manual.input.value = this.profile.select.value ?
-          `${this.selectedBrowser}:${this.profile.select.value}` : this.manual.input.value;
+        if (browser === "manual") this.manual.input.value = this.value;
+        this.editingManual = browser === "manual";
         this.showBrowser(browser);
         onEdit();
       });
       this.profile = selectRow(doc, labels, "cacheProfile", UiMessage.CACHE_LOGIN_PROFILE_LABEL, [
-        { kind: "", message: UiMessage.CACHE_LOGIN_PROFILE_PROMPT }
+        { kind: "", message: UiMessage.CACHE_LOGIN_PROFILE_AUTO }
       ], onEdit);
       this.manual = inputRow(doc, labels, "cacheLoginBrowser", UiMessage.CACHE_LOGIN_BROWSER_LABEL,
-        "text", "bibilili-cache-input", onEdit);
-      this.browserPrompt = this.browser.select.firstChild;
-      this.manualOption = this.browser.select.lastChild;
-      this.profilePrompt = this.profile.select.firstChild;
-      this.browserPrompt.disabled = this.profilePrompt.disabled = true;
+        "text", "bibilili-cache-input", () => {
+          this.editingManual = true;
+          onEdit();
+        });
+      this.browser.select.firstChild.disabled = true;
+      this.autoOption = this.profile.select.firstChild;
       for (const field of [this.browser, this.profile, this.manual]) {
         const wrapper = el(doc, "div");
         field.row.setAttribute("part", "row");
@@ -1092,29 +1106,36 @@
         wrapper.append(field.row);
         root.append(wrapper);
       }
-      this.showBrowser("manual");
+      this.showBrowser(this.current);
+    }
+
+    localize(language) {
+      for (const option of this.browser.select.children) {
+        const name = BROWSER_NAMES.get(option.value);
+        if (name) UiControl.setText(option, option.value === this.current
+          ? UiStrings.message(UiMessage.CACHE_LOGIN_BROWSER_CURRENT, language, [name]) : name);
+      }
     }
 
     get value() {
-      const browser = this.browser.select.value;
-      if (browser === "manual") return this.manual.input.value.trim();
-      return browser && this.profile.select.value ? `${browser}:${this.profile.select.value}` : "";
+      if (this.selectedBrowser === "manual") return this.manual.input.value.trim();
+      const profile = this.profile.select.value;
+      return profile ? `${this.selectedBrowser}:${profile}` : this.selectedBrowser;
     }
 
-    option(value, label) {
-      const option = el(this.host.ownerDocument, "option");
-      option.value = value;
-      option.textContent = label;
-      return option;
-    }
-
-    /** Restore by directory identifier, never by a potentially ambiguous display name. */
+    /** Bare browser IDs delegate profile selection to yt-dlp. Keep unavailable specs intact. */
     restore(spec) {
-      this.manual.input.value = spec;
+      this.editingManual = false;
+      if (!spec || BROWSER_NAMES.has(spec)) {
+        this.showBrowser(spec || this.current);
+        return;
+      }
       const match = this.profiles.find(({ browser, profile }) => `${browser}:${profile}` === spec);
       if (match) this.showBrowser(match.browser, match.profile);
-      else if (spec || !this.profiles.length) this.showBrowser("manual");
-      else this.showBrowser(this.browsers.length === 1 ? this.browsers[0][0] : "");
+      else {
+        this.manual.input.value = spec;
+        this.showBrowser("manual");
+      }
     }
 
     /** @param {BrowserProfile[]} profiles */
@@ -1122,22 +1143,21 @@
       const spec = this.value;
       this.profiles = profiles.filter((item) => BROWSER_NAMES.has(item?.browser) &&
         typeof item.profile === "string" && item.profile && typeof item.name === "string");
-      this.browsers = [...BROWSER_NAMES].filter(([id]) => this.profiles.some((p) => p.browser === id));
-      this.browser.select.replaceChildren(this.browserPrompt,
-        ...this.browsers.map(([id, name]) => this.option(id, name)), this.manualOption);
-      if (!spec && this.browsers.some(([id]) => id === this.selectedBrowser)) this.showBrowser(this.selectedBrowser);
-      else this.restore(spec);
+      if (!this.editingManual) this.restore(spec);
     }
 
     showBrowser(browser, profile = "") {
       this.selectedBrowser = browser;
       this.browser.select.value = browser;
       const options = this.profiles.filter((item) => item.browser === browser);
-      this.profile.select.replaceChildren(this.profilePrompt, ...options.map(({ name, profile }) =>
-        this.option(profile, name && name !== profile ? `${name} (${profile})` : profile)));
-      this.profile.select.value = profile || (options.length === 1 ? options[0].profile : "");
-      this.browser.row.parentElement.hidden = !this.profiles.length;
-      this.profile.row.parentElement.hidden = !options.length;
+      this.profile.select.replaceChildren(this.autoOption, ...options.map(({ name, profile }) => {
+        const option = el(this.host.ownerDocument, "option");
+        option.value = profile;
+        option.textContent = name && name !== profile ? `${name} (${profile})` : profile;
+        return option;
+      }));
+      this.profile.select.value = profile;
+      this.profile.row.parentElement.hidden = !BROWSER_NAMES.has(browser);
       this.manual.row.parentElement.hidden = browser !== "manual";
     }
   }
@@ -1234,6 +1254,7 @@
     buildLoginSection(doc) {
       const section = settingsSection(doc, this.labels, UiMessage.CACHE_LOGIN_SECTION);
       const onLoginEdit = () => {
+        this.syncProfileHint();
         this.loginDirty = this.computeLoginDirty();
         if (this.loginFeedback?.ok) this.loginFeedback = null;
         this.syncLoginDirtyState(this.language);
@@ -1460,8 +1481,18 @@
       } else if (this.active && !this.controller.checking && this.profileRequest?.seq !== this.controller.retestSeq) {
         void this.loadProfiles();
       }
-      this.profileHint.hidden = !this.profileHintKey;
-      this.profileHint.textContent = this.profileHintKey ? UiStrings.message(this.profileHintKey, this.language) : "";
+      this.syncProfileHint();
+    }
+
+    syncProfileHint() {
+      const browser = this.picker.selectedBrowser;
+      let key = this.profileHintKey;
+      if (!key && this.profileRequest && BROWSER_NAMES.has(browser) && !this.picker.profile.select.value) {
+        key = this.picker.profiles.some((p) => p.browser === browser)
+          ? UiMessage.CACHE_LOGIN_AUTO_HINT : UiMessage.CACHE_LOGIN_NO_PROFILES;
+      }
+      this.profileHint.hidden = this.browserRow.hidden || !key;
+      UiControl.setText(this.profileHint, key ? UiStrings.message(key, this.language) : "");
     }
 
     /** One lookup per connection check. Ignore responses after closing, switching mode or re-pairing. */
@@ -1473,8 +1504,7 @@
       if (request !== this.profileRequest || request.seq !== this.controller.retestSeq) return;
       const profiles = response?.ok && Array.isArray(response.data?.profiles) ? response.data.profiles : null;
       this.picker.setProfiles(profiles ?? []);
-      this.profileHintKey = !profiles ? UiMessage.CACHE_LOGIN_SCAN_FAILED
-        : this.picker.profiles.length ? null : UiMessage.CACHE_LOGIN_NO_PROFILES;
+      this.profileHintKey = profiles ? null : UiMessage.CACHE_LOGIN_SCAN_FAILED;
       this.syncLoginVisibility();
       this.loginDirty = this.computeLoginDirty();
       this.syncLoginDirtyState(this.language);
@@ -1502,11 +1532,13 @@
       this.portDirty = this.computePortDirty();
       this.syncPairingDirtyState(language);
 
+      this.picker.localize(language);
       this.browserInput.placeholder = message(UiMessage.CACHE_LOGIN_BROWSER_PLACEHOLDER);
       this.cookiesFileInput.placeholder = message(UiMessage.CACHE_LOGIN_COOKIES_FILE_PLACEHOLDER);
       if (status?.login && !this.loginDirty && ![this.loginModeSelect, this.browserRow, this.cookiesFileInput].includes(this.document.activeElement)) {
         this.loginModeSelect.value = status.login.mode ?? CacheLoginMode.NONE;
-        if (this.picker.value !== (status.login.browser ?? "")) this.picker.restore(status.login.browser ?? "");
+        const spec = status.login.browser ?? "";
+        if (this.picker.value !== (spec || this.picker.current)) this.picker.restore(spec);
         this.cookiesFileInput.value = status.login.cookiesFile ?? "";
       }
       this.syncLoginVisibility();
