@@ -37,6 +37,7 @@ fn discover_in(
                 "Google/Chrome/User Data",
                 "Microsoft/Edge/User Data",
                 "BraveSoftware/Brave-Browser/User Data",
+                "Vivaldi/User Data",
             ],
             vec![env("APPDATA")
                 .unwrap_or_else(|| home.join("AppData/Roaming"))
@@ -51,6 +52,7 @@ fn discover_in(
                     "Google/Chrome",
                     "Microsoft Edge",
                     "BraveSoftware/Brave-Browser",
+                    "Vivaldi",
                 ],
                 vec![firefox],
             )
@@ -68,12 +70,13 @@ fn discover_in(
                     "google-chrome",
                     "microsoft-edge",
                     "BraveSoftware/Brave-Browser",
+                    "vivaldi",
                 ],
                 firefox,
             )
         }
     };
-    for (browser, dir) in ["chrome", "edge", "brave"].into_iter().zip(dirs) {
+    for (browser, dir) in ["chrome", "edge", "brave", "vivaldi"].into_iter().zip(dirs) {
         scan_chromium(browser, &base.join(dir), &mut profiles);
     }
     for root in firefox_roots {
@@ -230,6 +233,8 @@ mod tests {
             "Library/Application Support/Google/Chrome/System Profile",
             "Library/Application Support/Google/Chrome/Cache",
             "Library/Application Support/Google/Chrome/Bad..id",
+            "Library/Application Support/Vivaldi/Profile 1",
+            "Library/Application Support/Vivaldi/System Profile",
             "Library/Application Support/Firefox/Profiles/ab123456.personal",
         ]);
         let root = home.join("Library/Application Support");
@@ -239,6 +244,7 @@ mod tests {
             "Guest Profile":{}, "System Profile":{}, "Bad..id":{}, "../escape":{}
         }}});
         fs::write(root.join("Google/Chrome/Local State"), state.to_string()).unwrap();
+        fs::write(root.join("Vivaldi/Local State"), state.to_string()).unwrap();
         fs::write(
             root.join("Firefox/profiles.ini"),
             "[Profile0]\nName=个人\nPath=Profiles/ab123456.personal\nIsRelative=1\n",
@@ -250,7 +256,8 @@ mod tests {
             json!([
                 {"browser":"chrome","profile":"Default","name":"Default"},
                 {"browser":"chrome","profile":"Profile 1","name":"工作"},
-                {"browser":"firefox","profile":"ab123456.personal","name":"个人"}
+                {"browser":"firefox","profile":"ab123456.personal","name":"个人"},
+                {"browser":"vivaldi","profile":"Profile 1","name":"工作"}
             ])
         );
         fs::remove_dir_all(home).unwrap();
@@ -262,6 +269,7 @@ mod tests {
             "local/BraveSoftware/Brave-Browser/User Data/Default",
             "local/Microsoft/Edge/User Data/Profile 3",
             "local/Microsoft/Edge/User Data/Profile x",
+            "local/Vivaldi/User Data/Default",
             "roaming/Mozilla/Firefox/Profiles/12345678.default",
             "roaming/Mozilla/Firefox/Profiles/release",
         ]);
@@ -282,7 +290,8 @@ mod tests {
                 {"browser":"brave","profile":"Default","name":"Default"},
                 {"browser":"edge","profile":"Profile 3","name":"Profile 3"},
                 {"browser":"firefox","profile":"12345678.default","name":"12345678.default"},
-                {"browser":"firefox","profile":"release","name":"Work"}
+                {"browser":"firefox","profile":"release","name":"Work"},
+                {"browser":"vivaldi","profile":"Default","name":"Default"}
             ])
         );
         fs::remove_dir_all(home).unwrap();
@@ -292,6 +301,7 @@ mod tests {
     fn linux_deduplicates_firefox_ids_and_ignores_nonstandard_ini_paths() {
         let home = fixture(&[
             "xdg/google-chrome/Profile 4",
+            "xdg/vivaldi/Default",
             "xdg/mozilla/firefox/abcd1234.default-release",
             ".mozilla/firefox/abcd1234.default-release",
             ".mozilla/firefox/legacy",
@@ -324,7 +334,8 @@ mod tests {
             json!([
                 {"browser":"chrome","profile":"Profile 4","name":"Profile 4"},
                 {"browser":"firefox","profile":"abcd1234.default-release","name":"Current"},
-                {"browser":"firefox","profile":"legacy","name":"Legacy"}
+                {"browser":"firefox","profile":"legacy","name":"Legacy"},
+                {"browser":"vivaldi","profile":"Default","name":"Default"}
             ])
         );
         fs::remove_dir_all(home).unwrap();

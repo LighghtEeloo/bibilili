@@ -23,6 +23,8 @@ Local Cache is off by default and requests optional host access to `http://127.0
 
 When you open Local Cache settings with Browser profile selected or switch to it, the paired service checks standard browser directories and profile metadata. It returns browser identifiers, profile directory names, and display names to the extension. Discovery does not read cookies or verify login. The service saves the selected browser and profile identifier when you apply the setting. The downloader reads cookies locally for downloads.
 
+On macOS, the paired service uses `lsof` to check which process owns the local connection for an authenticated browser profile request. This helps identify browsers that report another brand. Only a supported browser identifier is returned as a hint. Process names, IDs and connection details are not stored.
+
 ## Data stored in the browser
 
 Bibilili stores data in the browser's site storage for `www.bilibili.com`.

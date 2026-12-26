@@ -50,17 +50,16 @@ struct ParsedRequest {
     body: Vec<u8>,
 }
 
-fn handle_connection(mut stream: TcpStream, state: &AppState) -> std::io::Result<()> {
+fn handle_connection(stream: TcpStream, state: &AppState) -> std::io::Result<()> {
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
-    let reader = stream.try_clone()?;
-    handle_http_io(reader, &mut stream, state)
+    handle_http_io(&stream, &mut &stream, state, Some(&stream))
 }
 
 /// Processes a single raw HTTP/1.1 request in memory and returns the raw HTTP response bytes.
 pub fn handle_http_bytes(request: &[u8], state: &AppState) -> Vec<u8> {
     let mut out = Vec::new();
-    let _ = handle_http_io(Cursor::new(request), &mut out, state);
+    let _ = handle_http_io(Cursor::new(request), &mut out, state, None);
     out
 }
 
@@ -68,6 +67,7 @@ fn handle_http_io<R: Read, W: Write>(
     reader: R,
     writer: &mut W,
     state: &AppState,
+    connection: Option<&TcpStream>,
 ) -> std::io::Result<()> {
     let req = match read_http_request(reader) {
         Ok(Some(req)) => req,
@@ -83,7 +83,7 @@ fn handle_http_io<R: Read, W: Write>(
         return write_json_response(writer, err.status, &err.envelope());
     }
 
-    match dispatch(&req, state) {
+    match dispatch(&req, state, connection) {
         Ok(json_body) => write_raw_json_response(writer, 200, &json_body),
         Err(api_err) => write_json_response(writer, api_err.status, &api_err.envelope()),
     }
@@ -178,12 +178,17 @@ fn read_http_request<R: Read>(stream: R) -> Result<Option<ParsedRequest>, ApiErr
     }))
 }
 
-fn dispatch(req: &ParsedRequest, state: &AppState) -> Result<Vec<u8>, ApiError> {
+fn dispatch(
+    req: &ParsedRequest,
+    state: &AppState,
+    connection: Option<&TcpStream>,
+) -> Result<Vec<u8>, ApiError> {
     let segments: Vec<&str> = req.path.split('/').filter(|s| !s.is_empty()).collect();
 
     match (req.method.as_str(), segments.as_slice()) {
         ("GET", ["api", "v1", "status"]) => to_json_bytes(&state.status()),
         ("GET", ["api", "v1", "browser-profiles"]) => to_json_bytes(&serde_json::json!({
+            "currentBrowser": crate::client_browser::browser(connection),
             "profiles": crate::profiles::discover(),
         })),
         ("PATCH", ["api", "v1", "config"]) => {
