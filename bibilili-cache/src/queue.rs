@@ -2,7 +2,7 @@ use crate::config::{ensure_data_dir, ServiceConfig};
 use crate::downloader::{DownloadProgress, DownloadRequest, DownloaderBackend, JobControl};
 use crate::model::{
     next_job_id, now_rfc3339, ApiError, CacheRecord, Companions, CreateJobsRequest, JobRecord,
-    JobState, WatchIdentity, RECORD_SCHEMA_VERSION, SERVICE_VERSION,
+    JobState, QualityNoteCode, WatchIdentity, RECORD_SCHEMA_VERSION, SERVICE_VERSION,
 };
 use crate::storage::{
     atomic_write_bytes, commit_staged_entry, ensure_staging_dir, remove_staging_dir,
@@ -175,57 +175,80 @@ impl JobQueue {
             validated.push((identity, title, uploader));
         }
 
-        let mut guard = self.shared.state.lock().unwrap();
-        let mut result = Vec::with_capacity(validated.len());
-        let mut added_any = false;
+        let cache_dir = self.shared.config.read().unwrap().cache_dir_path();
+        let superseded_ids = {
+            let mut guard = self.shared.state.lock().unwrap();
+            let mut result = Vec::with_capacity(validated.len());
+            let mut superseded_ids = Vec::new();
+            let mut added_any = false;
 
-        for (identity, title, uploader) in validated {
-            if let Some(existing) = find_active_match(
-                &guard.jobs,
-                &identity.watch_id,
-                identity.page,
-                req.quality,
-                None,
-            ) {
-                result.push(existing.record.clone());
-                continue;
+            for (identity, title, uploader) in validated {
+                if let Some(existing) = find_active_match(
+                    &guard.jobs,
+                    &identity.watch_id,
+                    identity.page,
+                    req.quality,
+                    None,
+                ) {
+                    result.push(existing.record.clone());
+                    continue;
+                }
+
+                // Supersede stale failed jobs for the same (watchId, page) when starting fresh.
+                guard.jobs.retain(|j| {
+                    let supersede = j.record.state == JobState::Failed
+                        && j.record.watch_id == identity.watch_id
+                        && j.record.page == identity.page;
+                    if supersede {
+                        superseded_ids.push(j.record.id.clone());
+                    }
+                    !supersede
+                });
+
+                let now = now_rfc3339();
+                let record = JobRecord {
+                    id: next_job_id(),
+                    watch_id: identity.watch_id,
+                    page: identity.page,
+                    title,
+                    uploader,
+                    scope: req.scope,
+                    requested_quality: req.quality,
+                    container: req.container,
+                    subtitles: req.subtitles,
+                    cover: req.cover,
+                    state: JobState::Queued,
+                    progress: None,
+                    speed: None,
+                    eta: None,
+                    entry_id: None,
+                    actual_quality: None,
+                    quality_note: None,
+                    quality_note_code: None,
+                    error: None,
+                    created_at: now.clone(),
+                    updated_at: now,
+                };
+
+                result.push(record.clone());
+                guard.jobs.push(StoredJob {
+                    record,
+                    recache: req.recache,
+                });
+                added_any = true;
             }
 
-            let now = now_rfc3339();
-            let record = JobRecord {
-                id: next_job_id(),
-                watch_id: identity.watch_id,
-                page: identity.page,
-                title,
-                uploader,
-                scope: req.scope,
-                requested_quality: req.quality,
-                container: req.container,
-                subtitles: req.subtitles,
-                cover: req.cover,
-                state: JobState::Queued,
-                progress: None,
-                speed: None,
-                eta: None,
-                entry_id: None,
-                actual_quality: None,
-                quality_note: None,
-                error: None,
-                created_at: now.clone(),
-                updated_at: now,
-            };
+            if added_any {
+                persist_jobs(&self.shared.data_dir, &guard.jobs)?;
+                self.shared.condvar.notify_all();
+            }
 
-            result.push(record.clone());
-            guard.jobs.push(StoredJob {
-                record,
-                recache: req.recache,
-            });
-            added_any = true;
-        }
+            (result, superseded_ids)
+        };
 
-        if added_any {
-            persist_jobs(&self.shared.data_dir, &guard.jobs)?;
-            self.shared.condvar.notify_all();
+        let (result, old_ids) = superseded_ids;
+        for old_id in old_ids {
+            remove_staging_dir(&cache_dir, &old_id);
         }
 
         Ok(result)
@@ -260,6 +283,73 @@ impl JobQueue {
         }
         remove_staging_dir(&cache_dir, job_id);
         Ok(())
+    }
+
+    /// Removes a failed or completed job record from the queue.
+    ///
+    /// Active jobs must be canceled first. Failed jobs also remove their
+    /// `.incoming/<job-id>` staging directory, whereas completed jobs preserve
+    /// their committed media, record, and companion files in `cache_dir`.
+    pub fn remove(&self, job_id: &str) -> Result<(), ApiError> {
+        let cache_dir = self.shared.config.read().unwrap().cache_dir_path();
+        let cleanup_staging = {
+            let mut guard = self.shared.state.lock().unwrap();
+            let pos = guard
+                .jobs
+                .iter()
+                .position(|j| j.record.id == job_id)
+                .ok_or_else(ApiError::job_not_found)?;
+
+            let state = guard.jobs[pos].record.state;
+            if state.is_active() {
+                return Err(ApiError::invalid_request(
+                    "active jobs must be canceled before removal",
+                ));
+            }
+
+            let removed = guard.jobs.remove(pos);
+            if let Err(err) = persist_jobs(&self.shared.data_dir, &guard.jobs) {
+                guard.jobs.insert(pos, removed);
+                return Err(err);
+            }
+            state == JobState::Failed
+        };
+
+        if cleanup_staging {
+            remove_staging_dir(&cache_dir, job_id);
+        }
+        Ok(())
+    }
+
+    /// Removes all failed and completed job records from the queue while keeping
+    /// active jobs untouched. Cleans `.incoming/<job-id>` only for removed failed
+    /// jobs and never touches committed files in `cache_dir`.
+    pub fn clear_finished(&self) -> Result<usize, ApiError> {
+        let cache_dir = self.shared.config.read().unwrap().cache_dir_path();
+        let (removed_count, failed_ids) = {
+            let mut guard = self.shared.state.lock().unwrap();
+            if !guard.jobs.iter().any(|j| !j.record.state.is_active()) {
+                return Ok(0);
+            }
+
+            let (active_jobs, finished_jobs): (Vec<StoredJob>, Vec<StoredJob>) =
+                guard.jobs.iter().cloned().partition(|j| j.record.state.is_active());
+
+            persist_jobs(&self.shared.data_dir, &active_jobs)?;
+            let failed_ids: Vec<String> = finished_jobs
+                .iter()
+                .filter(|j| j.record.state == JobState::Failed)
+                .map(|j| j.record.id.clone())
+                .collect();
+            let count = finished_jobs.len();
+            guard.jobs = active_jobs;
+            (count, failed_ids)
+        };
+
+        for id in failed_ids {
+            remove_staging_dir(&cache_dir, &id);
+        }
+        Ok(removed_count)
     }
 
     /// Re-queues a failed job while keeping `.incoming/<job-id>` intact for resume.
@@ -394,6 +484,7 @@ struct CompletedJobInfo {
     entry_id: String,
     actual_quality: String,
     quality_note: Option<String>,
+    quality_note_code: Option<QualityNoteCode>,
     title: String,
     uploader: Option<String>,
 }
@@ -470,6 +561,7 @@ fn run_single_job(shared: &Arc<QueueShared>, stored: StoredJob, control: Arc<Job
             requested_quality: stored.record.requested_quality,
             actual_quality: artifact.actual_quality.clone(),
             quality_note: artifact.quality_note.clone(),
+            quality_note_code: artifact.quality_note_code,
             resolution: artifact.resolution,
             codecs: artifact.codecs,
             container: artifact.container,
@@ -493,6 +585,7 @@ fn run_single_job(shared: &Arc<QueueShared>, stored: StoredJob, control: Arc<Job
             entry_id,
             actual_quality: artifact.actual_quality,
             quality_note: artifact.quality_note,
+            quality_note_code: artifact.quality_note_code,
             title: artifact.title,
             uploader: artifact.uploader,
         })
@@ -522,6 +615,7 @@ fn run_single_job(shared: &Arc<QueueShared>, stored: StoredJob, control: Arc<Job
                 job.record.entry_id = Some(info.entry_id);
                 job.record.actual_quality = Some(info.actual_quality);
                 job.record.quality_note = info.quality_note;
+                job.record.quality_note_code = info.quality_note_code;
                 job.record.title = info.title;
                 job.record.uploader = info.uploader;
                 job.record.error = None;

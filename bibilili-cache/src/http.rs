@@ -196,6 +196,14 @@ fn dispatch(req: &ParsedRequest, state: &AppState) -> Result<Vec<u8>, ApiError> 
                 "jobs": state.create_jobs(create_req)?,
             }))
         }
+        ("POST", ["api", "v1", "jobs", "clear-finished"]) => to_json_bytes(&serde_json::json!({
+            "removedCount": state.queue.clear_finished()?,
+        })),
+        ("DELETE", ["api", "v1", "jobs", id]) => {
+            validate_path_id(id, ErrorCode::JobNotFound)?;
+            state.queue.remove(id)?;
+            to_json_bytes(&serde_json::json!({ "removed": true }))
+        }
         ("POST", ["api", "v1", "jobs", id, "cancel"]) => {
             validate_path_id(id, ErrorCode::JobNotFound)?;
             state.queue.cancel(id)?;

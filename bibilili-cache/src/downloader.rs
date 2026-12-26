@@ -1,6 +1,7 @@
 use crate::config::evaluate_login_status;
 use crate::model::{
-    ApiError, Container, ErrorCode, LoginConfig, LoginMode, Quality, ToolInfo, WatchIdentity,
+    ApiError, Container, ErrorCode, LoginConfig, LoginMode, Quality, QualityNoteCode, ToolInfo,
+    WatchIdentity,
 };
 use crate::storage::{StagedFiles, StagedSubtitle, MEDIA_EXTENSIONS, RECORD_SUFFIX};
 use serde::Deserialize;
@@ -118,6 +119,7 @@ pub struct DownloadArtifact {
     pub uploader: Option<String>,
     pub actual_quality: String,
     pub quality_note: Option<String>,
+    pub quality_note_code: Option<QualityNoteCode>,
     pub resolution: Option<String>,
     pub codecs: Option<String>,
     pub container: String,
@@ -384,7 +386,7 @@ impl DownloaderBackend for YtDlpBackend {
         let acodec = info.as_ref().and_then(|i| clean_codec(i.acodec.as_deref()));
         let is_audio_only = req.quality == Quality::Audio || (vcodec.is_none() && height.is_none());
 
-        let (actual_quality, quality_note) =
+        let (actual_quality, quality_note, quality_note_code) =
             determine_actual_quality_and_note(req.quality, height, is_audio_only, req.login.mode);
 
         let resolution = match (width, height) {
@@ -407,6 +409,7 @@ impl DownloaderBackend for YtDlpBackend {
             uploader,
             actual_quality,
             quality_note,
+            quality_note_code,
             resolution,
             codecs,
             duration_seconds,
@@ -614,20 +617,20 @@ fn non_warning_stderr(stderr: &str) -> String {
         .join("\n")
 }
 
-/// Derives canonical actual quality label and optional quality explanation when
-/// downloaded stream quality falls below the requested ceiling.
+/// Derives canonical actual quality label, optional explanation, and optional
+/// typed code when downloaded stream quality falls below the requested ceiling.
 pub fn determine_actual_quality_and_note(
     requested: Quality,
     height: Option<u32>,
     is_audio_only: bool,
     login_mode: LoginMode,
-) -> (String, Option<String>) {
+) -> (String, Option<String>, Option<QualityNoteCode>) {
     if is_audio_only || requested == Quality::Audio {
-        return ("Audio".to_string(), None);
+        return ("Audio".to_string(), None, None);
     }
 
     let Some(h) = height.filter(|&h| h > 0) else {
-        return (requested.display_label().to_string(), None);
+        return (requested.display_label().to_string(), None, None);
     };
 
     let actual = if h >= 2160 {
@@ -646,27 +649,36 @@ pub fn determine_actual_quality_and_note(
         format!("{h}P")
     };
 
-    let note = match requested.target_height() {
-        Some(target) if h < target => Some(if login_mode == LoginMode::None {
-            format!(
-                "Downloaded {actual} instead of {}; configure a Bilibili login source in Cache settings for higher streams.",
-                requested.display_label()
-            )
-        } else {
-            format!(
-                "Downloaded {actual} instead of {}; higher streams were unavailable for this video.",
-                requested.display_label()
-            )
-        }),
-        None if requested == Quality::Best && h < 1080 && login_mode == LoginMode::None => {
+    let (note, note_code) = match requested.target_height() {
+        Some(target) if h < target => {
+            if login_mode == LoginMode::None {
+                (
+                    Some(format!(
+                        "Downloaded {actual} instead of {}; configure a Bilibili login source in Cache settings for higher streams.",
+                        requested.display_label()
+                    )),
+                    Some(QualityNoteCode::BelowCeilingNoLogin),
+                )
+            } else {
+                (
+                    Some(format!(
+                        "Downloaded {actual} instead of {}; higher streams were unavailable for this video.",
+                        requested.display_label()
+                    )),
+                    Some(QualityNoteCode::BelowCeilingUnavailable),
+                )
+            }
+        }
+        None if requested == Quality::Best && h < 1080 && login_mode == LoginMode::None => (
             Some(format!(
                 "Downloaded {actual} without Bilibili login; configure a browser profile or cookies file for 1080P and higher streams."
-            ))
-        }
-        _ => None,
+            )),
+            Some(QualityNoteCode::BestWithoutLogin),
+        ),
+        _ => (None, None),
     };
 
-    (actual, note)
+    (actual, note, note_code)
 }
 
 fn sanitize_error_detail(stderr: &str) -> Option<String> {
@@ -1126,20 +1138,35 @@ mod tests {
 
     #[test]
     fn computes_quality_and_login_notes() {
-        let (q, note) =
+        let (q, note, code) =
             determine_actual_quality_and_note(Quality::P1080, Some(480), false, LoginMode::None);
         assert_eq!(q, "480P");
         assert!(note.unwrap().contains("login"));
+        assert_eq!(code, Some(QualityNoteCode::BelowCeilingNoLogin));
 
-        let (q2, note2) =
+        let (q_unavail, note_unavail, code_unavail) =
+            determine_actual_quality_and_note(Quality::P1080, Some(720), false, LoginMode::Browser);
+        assert_eq!(q_unavail, "720P");
+        assert!(note_unavail.unwrap().contains("unavailable"));
+        assert_eq!(code_unavail, Some(QualityNoteCode::BelowCeilingUnavailable));
+
+        let (q_best, note_best, code_best) =
+            determine_actual_quality_and_note(Quality::Best, Some(720), false, LoginMode::None);
+        assert_eq!(q_best, "720P");
+        assert!(note_best.unwrap().contains("without Bilibili login"));
+        assert_eq!(code_best, Some(QualityNoteCode::BestWithoutLogin));
+
+        let (q2, note2, code2) =
             determine_actual_quality_and_note(Quality::P1080, Some(1080), false, LoginMode::None);
         assert_eq!(q2, "1080P");
         assert!(note2.is_none());
+        assert_eq!(code2, None);
 
-        let (q3, note3) =
+        let (q3, note3, code3) =
             determine_actual_quality_and_note(Quality::Audio, None, true, LoginMode::None);
         assert_eq!(q3, "Audio");
         assert!(note3.is_none());
+        assert_eq!(code3, None);
     }
 
     #[test]

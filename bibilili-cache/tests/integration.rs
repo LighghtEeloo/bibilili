@@ -275,7 +275,7 @@ impl DownloaderBackend for FakeBackend {
             } else {
                 Some(self.returned_height)
             };
-            let (actual_quality, quality_note) =
+            let (actual_quality, quality_note, quality_note_code) =
                 determine_actual_quality_and_note(req.quality, height, is_audio, req.login.mode);
 
             Ok(DownloadArtifact {
@@ -289,6 +289,7 @@ impl DownloaderBackend for FakeBackend {
                 uploader: req.fallback_uploader.clone(),
                 actual_quality,
                 quality_note,
+                quality_note_code,
                 resolution: height.map(|h| format!("{}x{h}", h * 16 / 9)),
                 codecs: Some("avc1 + mp4a".into()),
                 container: self.media_ext.clone(),
@@ -480,6 +481,7 @@ fn http_jobs_validation_dedup_completion_entries_and_delete() {
     let done = &jobs_resp["jobs"][0];
     assert_eq!(done["actualQuality"], "720P");
     assert!(done["qualityNote"].as_str().unwrap().contains("login"));
+    assert_eq!(done["qualityNoteCode"], "below_ceiling_no_login");
     let entry_id = done["entryId"].as_str().unwrap().to_string();
 
     // Canceling an already completed job returns 400 invalid_request.
@@ -505,6 +507,7 @@ fn http_jobs_validation_dedup_completion_entries_and_delete() {
     assert_eq!(rec_entry["watchId"], "BV1xx411c7mD");
     assert_eq!(rec_entry["page"], 1);
     assert_eq!(rec_entry["actualQuality"], "720P");
+    assert_eq!(rec_entry["qualityNoteCode"], "below_ceiling_no_login");
     assert_eq!(
         rec_entry["companions"]["subtitles"]
             .as_array()
@@ -519,6 +522,7 @@ fn http_jobs_validation_dedup_completion_entries_and_delete() {
 
     let local_entry = entries.iter().find(|e| e["recognized"] == false).unwrap();
     assert!(local_entry["watchId"].is_null());
+    assert!(local_entry.get("qualityNoteCode").is_none());
     assert_eq!(local_entry["title"], "local_only");
 
     // Unknown entry open/reveal returns 404 entry_not_found.
@@ -849,6 +853,7 @@ fn queue_retry_clears_stale_completed_progress() {
                 uploader: req.fallback_uploader.clone(),
                 actual_quality: "1080P".into(),
                 quality_note: None,
+                quality_note_code: None,
                 resolution: Some("1920x1080".into()),
                 codecs: Some("avc1 + mp4a".into()),
                 container: "mp4".into(),
@@ -1006,6 +1011,7 @@ fn queue_restart_recovery_preserves_partial_and_clears_completed_progress() {
                 uploader: req.fallback_uploader.clone(),
                 actual_quality: "1080P".into(),
                 quality_note: None,
+                quality_note_code: None,
                 resolution: Some("1920x1080".into()),
                 codecs: Some("avc1 + mp4a".into()),
                 container: "mp4".into(),
@@ -1253,6 +1259,377 @@ fn queue_graceful_shutdown_retains_staging_and_resumes_on_restart() {
     assert!(b2.saw_resumed_part.load(Ordering::SeqCst));
     let (_, entries) = srv2.authed("GET", "/api/v1/entries", None);
     assert_eq!(entries["entries"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn queue_remove_finished_jobs_and_rejects_active_or_invalid() {
+    let ws = TempWorkspace::new("remove");
+    let gate = Arc::new(Gate::default());
+    let mut raw_backend = FakeBackend::ready();
+    raw_backend.fail_remaining = Mutex::new(1);
+    raw_backend.gate = Some(Arc::clone(&gate));
+    let backend = Arc::new(raw_backend);
+    let srv = TestService::start(
+        ws.data_dir.clone(),
+        Arc::clone(&backend) as Arc<dyn DownloaderBackend>,
+    );
+
+    // Invalid path traversal and unknown IDs are rejected.
+    let (status, err) = srv.authed("DELETE", "/api/v1/jobs/..", None);
+    assert_eq!(status, 400);
+    assert_eq!(err["error"]["code"], "invalid_request");
+
+    let (status, err) = srv.authed("DELETE", "/api/v1/jobs/.", None);
+    assert_eq!(status, 404);
+    assert_eq!(err["error"]["code"], "job_not_found");
+
+    let (status, err) = srv.authed("DELETE", "/api/v1/jobs/does-not-exist", None);
+    assert_eq!(status, 404);
+    assert_eq!(err["error"]["code"], "job_not_found");
+
+    // Create a failing job and wait until it fails while holding its staging dir.
+    let (_, created_failed) = srv.authed(
+        "POST",
+        "/api/v1/jobs",
+        Some(&json!({ "items": [{ "watchId": "BV1aa1111112", "page": 1 }] })),
+    );
+    let failed_id = created_failed["jobs"][0]["id"].as_str().unwrap().to_string();
+    let failed_stage = ws.cache_dir.join(".incoming").join(&failed_id);
+    gate.open();
+    wait_until(Duration::from_secs(3), || {
+        let (_, r) = srv.authed("GET", "/api/v1/jobs", None);
+        r["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|j| j["id"] == failed_id && j["state"] == "failed")
+    });
+    assert!(failed_stage.exists());
+
+    // Remove failed job -> record gone and staging dir removed.
+    let (status, resp) = srv.authed("DELETE", &format!("/api/v1/jobs/{failed_id}"), None);
+    assert_eq!(status, 200);
+    assert_eq!(resp, json!({ "removed": true }));
+    assert!(!failed_stage.exists());
+    let (_, list) = srv.authed("GET", "/api/v1/jobs", None);
+    assert!(list["jobs"].as_array().unwrap().is_empty());
+
+    // Reset gate so next job stays active and test active removal rejection.
+    let ws2 = TempWorkspace::new("remove-active");
+    let gate2 = Arc::new(Gate::default());
+    let mut b2 = FakeBackend::ready();
+    b2.gate = Some(Arc::clone(&gate2));
+    let srv2 = TestService::start(ws2.data_dir.clone(), Arc::new(b2));
+
+    let (_, created_active) = srv2.authed(
+        "POST",
+        "/api/v1/jobs",
+        Some(&json!({ "items": [{ "watchId": "BV1bb2222223", "page": 1 }] })),
+    );
+    let active_id = created_active["jobs"][0]["id"].as_str().unwrap().to_string();
+    let (status, err) = srv2.authed("DELETE", &format!("/api/v1/jobs/{active_id}"), None);
+    assert_eq!(status, 400);
+    assert_eq!(err["error"]["code"], "invalid_request");
+    assert_eq!(
+        err["error"]["detail"],
+        "active jobs must be canceled before removal"
+    );
+
+    // Let active job complete and verify removing it keeps media and record files intact.
+    gate2.open();
+    wait_until(Duration::from_secs(3), || {
+        let (_, r) = srv2.authed("GET", "/api/v1/jobs", None);
+        r["jobs"][0]["state"] == "completed"
+    });
+    let (_, entries_before) = srv2.authed("GET", "/api/v1/entries", None);
+    let entry = &entries_before["entries"][0];
+    let media_filename = entry["mediaFilename"].as_str().unwrap().to_string();
+    let record_filename = entry["recordFilename"].as_str().unwrap().to_string();
+    assert!(entry.get("qualityNoteCode").is_none());
+
+    let (status, resp) = srv2.authed("DELETE", &format!("/api/v1/jobs/{active_id}"), None);
+    assert_eq!(status, 200);
+    assert_eq!(resp, json!({ "removed": true }));
+    let (_, list2) = srv2.authed("GET", "/api/v1/jobs", None);
+    assert!(list2["jobs"].as_array().unwrap().is_empty());
+    assert!(ws2.cache_dir.join(&media_filename).exists());
+    assert!(ws2.cache_dir.join(&record_filename).exists());
+    let (_, entries_after) = srv2.authed("GET", "/api/v1/entries", None);
+    assert_eq!(entries_after["entries"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn queue_clear_finished_keeps_active_and_completed_files() {
+    let ws = TempWorkspace::new("clear-finished");
+
+    // First create one completed job and one failed job.
+    let mut b1 = FakeBackend::ready();
+    b1.fail_remaining = Mutex::new(0);
+    let srv1 = TestService::start(ws.data_dir.clone(), Arc::new(b1));
+    let (_, completed_resp) = srv1.authed(
+        "POST",
+        "/api/v1/jobs",
+        Some(&json!({ "items": [{ "watchId": "BV1cc3333334", "page": 1 }] })),
+    );
+    let completed_id = completed_resp["jobs"][0]["id"].as_str().unwrap().to_string();
+    wait_until(Duration::from_secs(3), || {
+        let (_, r) = srv1.authed("GET", "/api/v1/jobs", None);
+        r["jobs"][0]["state"] == "completed"
+    });
+    let (_, entries_before) = srv1.authed("GET", "/api/v1/entries", None);
+    let media_file = entries_before["entries"][0]["mediaFilename"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let record_file = entries_before["entries"][0]["recordFilename"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    drop(srv1);
+
+    // Now run a backend that fails the next job and then blocks the active job.
+    let gate = Arc::new(Gate::default());
+    let mut b2 = FakeBackend::ready();
+    b2.fail_remaining = Mutex::new(1);
+    b2.gate = Some(Arc::clone(&gate));
+    let srv2 = TestService::start(ws.data_dir.clone(), Arc::new(b2));
+
+    let (_, failed_resp) = srv2.authed(
+        "POST",
+        "/api/v1/jobs",
+        Some(&json!({ "items": [{ "watchId": "BV1dd4444445", "page": 1 }] })),
+    );
+    let failed_id = failed_resp["jobs"][0]["id"].as_str().unwrap().to_string();
+    let failed_stage = ws.cache_dir.join(".incoming").join(&failed_id);
+    gate.open();
+    wait_until(Duration::from_secs(3), || {
+        let (_, r) = srv2.authed("GET", "/api/v1/jobs", None);
+        r["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|j| j["id"] == failed_id && j["state"] == "failed")
+    });
+    assert!(failed_stage.exists());
+    drop(srv2);
+
+    // Restart with a gated backend and enqueue an active job alongside finished jobs.
+    let active_gate = Arc::new(Gate::default());
+    let mut b3 = FakeBackend::ready();
+    b3.gate = Some(Arc::clone(&active_gate));
+    let b3 = Arc::new(b3);
+    let srv3 = TestService::start(
+        ws.data_dir.clone(),
+        Arc::clone(&b3) as Arc<dyn DownloaderBackend>,
+    );
+    let (_, active_resp) = srv3.authed(
+        "POST",
+        "/api/v1/jobs",
+        Some(&json!({ "items": [{ "watchId": "BV1ee5555556", "page": 1 }] })),
+    );
+    let active_id = active_resp["jobs"][0]["id"].as_str().unwrap().to_string();
+    let active_stage = ws.cache_dir.join(".incoming").join(&active_id);
+    wait_until(Duration::from_secs(2), || active_stage.exists());
+
+    // Empty body (Content-Length: 0) must succeed.
+    let (status, clear_resp) = srv3.authed("POST", "/api/v1/jobs/clear-finished", None);
+    assert_eq!(status, 200);
+    assert_eq!(clear_resp, json!({ "removedCount": 2 }));
+
+    // Failed staging dir removed; active job and staging dir remain; completed files remain.
+    assert!(!failed_stage.exists());
+    assert!(active_stage.exists());
+    assert!(ws.cache_dir.join(&media_file).exists());
+    assert!(ws.cache_dir.join(&record_file).exists());
+
+    let (_, list) = srv3.authed("GET", "/api/v1/jobs", None);
+    let jobs = list["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0]["id"], active_id);
+    assert!(jobs.iter().all(|j| j["id"] != completed_id && j["id"] != failed_id));
+
+    // Calling clear-finished again when only active jobs remain removes 0.
+    let (status, clear_again) = srv3.authed("POST", "/api/v1/jobs/clear-finished", None);
+    assert_eq!(status, 200);
+    assert_eq!(clear_again, json!({ "removedCount": 0 }));
+
+    active_gate.open();
+}
+
+#[test]
+fn queue_enqueue_supersedes_failed_for_same_watch_target() {
+    let ws = TempWorkspace::new("supersede");
+    let mut raw_backend = FakeBackend::ready();
+    raw_backend.fail_remaining = Mutex::new(3);
+    let backend = Arc::new(raw_backend);
+    let srv = TestService::start(
+        ws.data_dir.clone(),
+        Arc::clone(&backend) as Arc<dyn DownloaderBackend>,
+    );
+
+    let (_, r1) = srv.authed(
+        "POST",
+        "/api/v1/jobs",
+        Some(&json!({
+            "items": [
+                { "watchId": "BV1ff6666667", "page": 1 },
+                { "watchId": "BV1ff6666667", "page": 2 },
+                { "watchId": "BV1gg7777778", "page": 1 }
+            ],
+            "quality": "1080p"
+        })),
+    );
+    let j_same = r1["jobs"][0]["id"].as_str().unwrap().to_string();
+    let j_other_page = r1["jobs"][1]["id"].as_str().unwrap().to_string();
+    let j_other_watch = r1["jobs"][2]["id"].as_str().unwrap().to_string();
+
+    wait_until(Duration::from_secs(3), || {
+        let (_, r) = srv.authed("GET", "/api/v1/jobs", None);
+        r["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|j| j["state"] == "failed")
+            .count()
+            == 3
+    });
+
+    let stage_same = ws.cache_dir.join(".incoming").join(&j_same);
+    let stage_other_page = ws.cache_dir.join(".incoming").join(&j_other_page);
+    let stage_other_watch = ws.cache_dir.join(".incoming").join(&j_other_watch);
+    assert!(stage_same.exists());
+    assert!(stage_other_page.exists());
+    assert!(stage_other_watch.exists());
+
+    // Enqueuing a fresh job for (BV1ff6666667, page 1) even at another quality supersedes j_same.
+    let (status, r2) = srv.authed(
+        "POST",
+        "/api/v1/jobs",
+        Some(&json!({
+            "items": [{ "watchId": "BV1ff6666667", "page": 1 }],
+            "quality": "720p"
+        })),
+    );
+    assert_eq!(status, 200);
+    let j_fresh = r2["jobs"][0]["id"].as_str().unwrap().to_string();
+    assert_ne!(j_fresh, j_same);
+
+    wait_until(Duration::from_secs(3), || {
+        let (_, r) = srv.authed("GET", "/api/v1/jobs", None);
+        r["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|j| j["id"] == j_fresh && j["state"] == "completed")
+    });
+
+    assert!(!stage_same.exists());
+    assert!(stage_other_page.exists());
+    assert!(stage_other_watch.exists());
+
+    let (_, list) = srv.authed("GET", "/api/v1/jobs", None);
+    let jobs = list["jobs"].as_array().unwrap();
+    assert!(jobs.iter().all(|j| j["id"] != j_same));
+    assert!(jobs.iter().any(|j| j["id"] == j_other_page && j["state"] == "failed"));
+    assert!(jobs.iter().any(|j| j["id"] == j_other_watch && j["state"] == "failed"));
+    assert!(jobs.iter().any(|j| j["id"] == j_fresh && j["state"] == "completed"));
+}
+
+#[test]
+fn quality_note_code_covers_all_variants_and_legacy_records() {
+    // 1. best_without_login
+    let ws1 = TempWorkspace::new("qnc-best");
+    let mut b1 = FakeBackend::ready();
+    b1.returned_height = 720;
+    let srv1 = TestService::start(ws1.data_dir.clone(), Arc::new(b1));
+    srv1.authed(
+        "POST",
+        "/api/v1/jobs",
+        Some(&json!({
+            "items": [{ "watchId": "BV1hh8888889", "page": 1 }],
+            "quality": "best"
+        })),
+    );
+    wait_until(Duration::from_secs(3), || {
+        let (_, r) = srv1.authed("GET", "/api/v1/jobs", None);
+        r["jobs"][0]["state"] == "completed"
+    });
+    let (_, jobs1) = srv1.authed("GET", "/api/v1/jobs", None);
+    assert_eq!(jobs1["jobs"][0]["qualityNoteCode"], "best_without_login");
+    let (_, entries1) = srv1.authed("GET", "/api/v1/entries", None);
+    assert_eq!(entries1["entries"][0]["qualityNoteCode"], "best_without_login");
+
+    // 2. below_ceiling_unavailable (login configured, still got 720P for 1080p request)
+    let ws2 = TempWorkspace::new("qnc-unavail");
+    let cookies_path = ws2.root.join("cookies.txt");
+    fs::write(&cookies_path, b"# Netscape HTTP Cookie File\n").unwrap();
+    let mut b2 = FakeBackend::ready();
+    b2.returned_height = 720;
+    let srv2 = TestService::start(ws2.data_dir.clone(), Arc::new(b2));
+    srv2.authed(
+        "PATCH",
+        "/api/v1/config",
+        Some(&json!({
+            "login": { "mode": "cookies_file", "cookiesFile": cookies_path }
+        })),
+    );
+    srv2.authed(
+        "POST",
+        "/api/v1/jobs",
+        Some(&json!({
+            "items": [{ "watchId": "BV1ii9999990", "page": 1 }],
+            "quality": "1080p"
+        })),
+    );
+    wait_until(Duration::from_secs(3), || {
+        let (_, r) = srv2.authed("GET", "/api/v1/jobs", None);
+        r["jobs"][0]["state"] == "completed"
+    });
+    let (_, jobs2) = srv2.authed("GET", "/api/v1/jobs", None);
+    assert_eq!(
+        jobs2["jobs"][0]["qualityNoteCode"],
+        "below_ceiling_unavailable"
+    );
+    let (_, entries2) = srv2.authed("GET", "/api/v1/entries", None);
+    assert_eq!(
+        entries2["entries"][0]["qualityNoteCode"],
+        "below_ceiling_unavailable"
+    );
+
+    // 3. Legacy .bibilili.json without qualityNoteCode still scans and omits qualityNoteCode.
+    fs::write(ws2.cache_dir.join("legacy.mp4"), b"legacy-media").unwrap();
+    fs::write(
+        ws2.cache_dir.join("legacy.bibilili.json"),
+        serde_json::to_vec(&json!({
+            "schemaVersion": 1,
+            "watchId": "BV1jj0000001",
+            "page": 1,
+            "title": "Legacy Entry",
+            "uploader": null,
+            "sourceUrl": "https://www.bilibili.com/video/BV1jj0000001",
+            "requestedQuality": "1080p",
+            "actualQuality": "720P",
+            "qualityNote": "Downloaded 720P instead of 1080P; higher streams were unavailable for this video.",
+            "resolution": "1280x720",
+            "codecs": null,
+            "container": "mp4",
+            "durationSeconds": 12.0,
+            "completedAt": "2026-12-01T00:00:00Z",
+            "serviceVersion": "0.1.0",
+            "downloaderVersion": null
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let (_, entries_with_legacy) = srv2.authed("GET", "/api/v1/entries", None);
+    let legacy = entries_with_legacy["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["watchId"] == "BV1jj0000001")
+        .unwrap();
+    assert_eq!(legacy["recognized"], true);
+    assert!(legacy.get("qualityNoteCode").is_none());
 }
 
 #[test]

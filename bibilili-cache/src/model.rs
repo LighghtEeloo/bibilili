@@ -87,6 +87,14 @@ impl JobState {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QualityNoteCode {
+    BelowCeilingNoLogin,
+    BelowCeilingUnavailable,
+    BestWithoutLogin,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LoginMode {
@@ -410,6 +418,8 @@ pub struct JobRecord {
     pub entry_id: Option<String>,
     pub actual_quality: Option<String>,
     pub quality_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality_note_code: Option<QualityNoteCode>,
     pub error: Option<ErrorPayload>,
     pub created_at: String,
     pub updated_at: String,
@@ -436,6 +446,8 @@ pub struct CacheRecord {
     pub requested_quality: Quality,
     pub actual_quality: String,
     pub quality_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality_note_code: Option<QualityNoteCode>,
     pub resolution: Option<String>,
     pub codecs: Option<String>,
     pub container: String,
@@ -460,6 +472,8 @@ pub struct CacheEntry {
     pub requested_quality: Option<Quality>,
     pub actual_quality: Option<String>,
     pub quality_note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quality_note_code: Option<QualityNoteCode>,
     pub resolution: Option<String>,
     pub codecs: Option<String>,
     pub container: Option<String>,
@@ -790,5 +804,49 @@ mod tests {
         assert_eq!(serde_json::to_string(&Quality::P720).unwrap(), "\"720p\"");
         assert_eq!(serde_json::to_string(&Quality::P480).unwrap(), "\"480p\"");
         assert_eq!(serde_json::to_string(&Quality::Audio).unwrap(), "\"audio\"");
+    }
+
+    #[test]
+    fn quality_note_code_serializes_and_defaults_backward_compatibly() {
+        assert_eq!(
+            serde_json::to_string(&QualityNoteCode::BelowCeilingNoLogin).unwrap(),
+            "\"below_ceiling_no_login\""
+        );
+        assert_eq!(
+            serde_json::to_string(&QualityNoteCode::BelowCeilingUnavailable).unwrap(),
+            "\"below_ceiling_unavailable\""
+        );
+        assert_eq!(
+            serde_json::to_string(&QualityNoteCode::BestWithoutLogin).unwrap(),
+            "\"best_without_login\""
+        );
+
+        let legacy_record = r#"{
+            "schemaVersion": 1,
+            "watchId": "BV1xx411c7mD",
+            "page": 1,
+            "title": "Legacy",
+            "uploader": null,
+            "sourceUrl": "https://www.bilibili.com/video/BV1xx411c7mD",
+            "requestedQuality": "best",
+            "actualQuality": "720P",
+            "qualityNote": "legacy note",
+            "resolution": null,
+            "codecs": null,
+            "container": "mp4",
+            "durationSeconds": null,
+            "completedAt": "2026-12-19T10:00:00Z",
+            "serviceVersion": "0.1.0",
+            "downloaderVersion": null
+        }"#;
+        let parsed: CacheRecord = serde_json::from_str(legacy_record).unwrap();
+        assert_eq!(parsed.quality_note_code, None);
+        let reencoded = serde_json::to_value(&parsed).unwrap();
+        assert!(reencoded.get("qualityNoteCode").is_none());
+
+        let mut coded = parsed;
+        coded.quality_note_code = Some(QualityNoteCode::BestWithoutLogin);
+        let coded_json = serde_json::to_value(&coded).unwrap();
+        assert_eq!(coded_json["qualityNoteCode"], "best_without_login");
     }
 }
