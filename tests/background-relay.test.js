@@ -133,8 +133,10 @@ test("request strictly allowlists coupled HTTP method and cache service path pai
     ["PATCH", "/api/v1/config"],
     ["GET", "/api/v1/jobs"],
     ["POST", "/api/v1/jobs"],
+    ["POST", "/api/v1/jobs/clear-finished"],
     ["POST", "/api/v1/jobs/job_1-a.2/cancel"],
     ["POST", "/api/v1/jobs/job_1-a.2/retry"],
+    ["DELETE", "/api/v1/jobs/job_1-a.2"],
     ["GET", "/api/v1/entries"],
     ["POST", "/api/v1/entries/entry_1-a.2/open"],
     ["POST", "/api/v1/entries/entry_1-a.2/reveal"],
@@ -152,6 +154,9 @@ test("request strictly allowlists coupled HTTP method and cache service path pai
     { method: "GET", path: "/api/v1/entries/entry_1" },
     { method: "GET", path: "/api/v1/config" },
     { method: "DELETE", path: "/api/v1/jobs" },
+    { method: "GET", path: "/api/v1/jobs/job_1-a.2" },
+    { method: "DELETE", path: "/api/v1/jobs/clear-finished" },
+    { method: "POST", path: "/api/v1/jobs/clear-finished/extra" },
     { method: "PUT", path: "/api/v1/config" },
     { method: "HEAD", path: "/api/v1/status" },
     { method: "get", path: "/api/v1/status" },
@@ -161,6 +166,8 @@ test("request strictly allowlists coupled HTTP method and cache service path pai
     { method: "GET", path: "/api/v2/status" },
     { method: "POST", path: "/api/v1/jobs/../cancel" },
     { method: "POST", path: "/api/v1/jobs/./retry" },
+    { method: "DELETE", path: "/api/v1/jobs/.." },
+    { method: "DELETE", path: "/api/v1/jobs/." },
     { method: "DELETE", path: "/api/v1/entries/.." },
     { method: "DELETE", path: "/api/v1/entries/." },
     { method: "POST", path: "/api/v1/entries/abc%2Fdef/open" },
@@ -288,6 +295,42 @@ test("request attaches bearer auth and JSON body and maps service/network errors
     }),
     { ok: false, error: { code: "disconnected", detail: "fetch failed" } }
   );
+});
+
+test("forwardRequest handles job removal and empty-body clear-finished", async () => {
+  const storage = new FakeExtensionStorage({
+    [STORAGE_TOKEN_KEY]: "pair-token",
+    [STORAGE_PORT_KEY]: 47200
+  });
+  const calls = [];
+  const queue = [
+    jsonResponse({ removed: true }, 200),
+    jsonResponse({ removedCount: 2 }, 200)
+  ];
+  const relay = new CacheBackgroundRelay(storage, async (url, init) => {
+    calls.push({ url, init });
+    return queue.shift();
+  });
+
+  assert.deepEqual(
+    await relay.forwardRequest({ method: "DELETE", path: "/api/v1/jobs/job-1" }),
+    { ok: true, data: { removed: true } }
+  );
+  assert.equal(calls[0].url, "http://127.0.0.1:47200/api/v1/jobs/job-1");
+  assert.equal(calls[0].init.method, "DELETE");
+  assert.equal(calls[0].init.redirect, "error");
+  assert.deepEqual(calls[0].init.headers, { Authorization: "Bearer pair-token" });
+  assert.equal(calls[0].init.body, undefined);
+
+  assert.deepEqual(
+    await relay.forwardRequest({ method: "POST", path: "/api/v1/jobs/clear-finished" }),
+    { ok: true, data: { removedCount: 2 } }
+  );
+  assert.equal(calls[1].url, "http://127.0.0.1:47200/api/v1/jobs/clear-finished");
+  assert.equal(calls[1].init.method, "POST");
+  assert.equal(calls[1].init.redirect, "error");
+  assert.deepEqual(calls[1].init.headers, { Authorization: "Bearer pair-token" });
+  assert.equal(calls[1].init.body, undefined);
 });
 
 test("unpaired requests omit Authorization header so service can return 401", async () => {

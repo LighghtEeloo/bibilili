@@ -25,7 +25,9 @@
     ["GET", /^\/api\/v1\/(status|jobs|entries)$/],
     ["PATCH", /^\/api\/v1\/config$/],
     ["POST", /^\/api\/v1\/(jobs|folder\/reveal|temp\/clear)$/],
+    ["POST", /^\/api\/v1\/jobs\/clear-finished$/],
     ["POST", /^\/api\/v1\/jobs\/[A-Za-z0-9._-]+\/(cancel|retry)$/],
+    ["DELETE", /^\/api\/v1\/jobs\/(?!clear-finished$)[A-Za-z0-9._-]+$/],
     ["POST", /^\/api\/v1\/entries\/[A-Za-z0-9._-]+\/(open|reveal)$/],
     ["DELETE", /^\/api\/v1\/entries\/[A-Za-z0-9._-]+$/]
   ]);

@@ -390,11 +390,12 @@ configured browser profile or cookies file. The extension neither receives nor
 stores Bilibili cookies. Cookie-source failures surface as service states with
 their remedy.
 
-Quality choices are Best available, 1080P, 720P, 480P, and Audio only. Best
-available is the default. Each resolution ceiling selects the highest
-available stream at or below it. The cache record stores actual quality,
-resolution, and codecs. A completed stream below the requested ceiling shows
-its actual quality with the login explanation that applies.
+Quality choices are Best available, 1080P, 720P, 480P, and Audio only. Best available is the default.
+Each resolution ceiling selects the highest available stream at or below it.
+The cache record stores actual quality, resolution, and codecs.
+A completed stream below the requested ceiling carries a typed quality note code alongside the English record note.
+The extension localizes that code to explain the quality or login limitation,
+falling back to legacy English notes on older records for backward compatibility.
 
 The container preference is Automatic, MP4, or MKV. Automatic writes MP4 when
 the streams fit without re-encoding and MKV otherwise. Subtitles and cover
@@ -409,20 +410,20 @@ The name carries the title, watch identity, archive page when present, and
 actual quality. Titles are sanitized for the filesystem and truncated on UTF-8
 character boundaries. Identity and cache matching do not depend on the title.
 
-A cache record is plain JSON. It contains the record schema version, watch
-identity, archive page when present, title, uploader, source URL, requested
-quality ceiling, actual quality, resolution, codecs, container, duration,
-completion time, service and downloader versions, and companion filenames.
-Companion subtitles share the media basename and a language suffix. The cover
-uses a `.cover.jpg` suffix.
+A cache record is plain JSON.
+It contains the record schema version, watch identity, archive page when present, title, uploader, source URL,
+requested quality ceiling, actual quality, resolution, codecs, container, duration, completion time,
+service and downloader versions, companion filenames, and any quality note code with its English record note.
+Companion subtitles share the media basename and a language suffix. The cover uses a `.cover.jpg` suffix.
 
 The service stages each job in `.incoming/<job-id>` inside the cache folder.
-A cache entry enters the cache folder as a complete media, record, and
-companion set after the merge succeeds. Re-caching stages a new entry and
-replaces the existing entry only after the new entry completes. The previous
-entry stays available throughout. Failure retains staged files for resume.
-Cancellation removes the job's staged directory. Temporary cleanup removes
-staged directories without active jobs.
+A cache entry enters the cache folder as a complete media, record, and companion set after the merge succeeds.
+Re-caching stages a new entry and replaces the existing entry only after the new entry completes.
+The previous entry stays available throughout.
+Failure retains staged files for retry until the job is removed or superseded by a new job for the same watch target.
+Cancellation deletes the job's staged directory.
+Removing a failed job or clearing finished jobs deletes staged files for the removed failed jobs.
+Temporary cleanup removes staged directories without active jobs.
 
 The service removes completed entries only through explicit deletion. Deletion
 requires confirmation and removes the media file, cache record, and companion
@@ -435,16 +436,21 @@ file actions and no watch association. A cache record without its media file
 produces no entry. Moving a media file and its record together preserves
 recognition.
 
-A cache job is identified by watch identity, archive page, and requested
-quality. Requests for an active job return that job. A completed entry for the
-same watch identity and archive page is presented as cached with its actual
-quality and requested ceiling.
+A cache job is identified by watch identity, archive page, and requested quality.
+Requests for an active job return that job.
+Enqueueing a new job for a watch target supersedes prior failed jobs for that target and removes their staged files.
+When a completed entry shares the watch identity and archive page,
+the UI presents it as cached with its actual quality and requested ceiling.
 
-A job moves through queued, downloading, merging, and completed. Failed jobs
-stay in the queue with their localized error and a retry action. Canceled jobs
-leave the queue. The service runs one job at a time by default; the concurrency
-preference offers one or two. Failed jobs do not retry automatically. Retry
-continues from staged files when the failure allows it.
+A job moves through queued, downloading, merging, and completed.
+Failed jobs stay in the queue with their localized error, Retry, and Remove actions.
+Removing a failed job deletes its queue record and staged files,
+while removing a completed job dismisses only the queue record and never deletes cached files.
+Clearing finished jobs removes all failed and completed records and cleans staged files only for removed failed jobs.
+Canceled jobs leave the queue.
+The service runs one job at a time by default; the concurrency preference offers one or two.
+Failed jobs do not retry automatically.
+Retry resumes an existing failed job in place from staged files when the failure allows it.
 
 The service returns typed error codes with optional raw detail. The extension
 localizes the code, shows the remedy for readiness failures, and keeps raw
@@ -460,64 +466,68 @@ hold it. Closing the popup leaves jobs running. When Local Cache is disabled,
 the cache action is absent, the cache popup and cache panel stay closed, and no
 cache requests are sent.
 
-The cache action shows current-video status. A job for the visible video shows
-progress on the action. Otherwise a completed entry for the visible route shows
-a cached mark. Progress takes precedence while a job is active. Accessible
-labels include the visible state, and status color is never the only state
-signal.
+The cache action shows current-video status. Active job progress takes precedence first,
+followed by an unhandled failed job indicator for the visible route, and finally the cached entry mark
+when no active or unhandled failed job applies.
+Accessible labels include the visible state, and status color is never the only state signal.
 
-The cache popup contains a service-status header, current-video controls, the
-job queue, and footer actions to open the cache panel and the cache folder.
+The cache popup contains a service-status header with a Cache settings shortcut, current-video controls,
+the job queue, and footer actions with matching icons to open the cache panel and the cache folder.
 Current-video controls include quality, scope, subtitle and cover companions,
-and the primary cache action. Scope choices are Current part, All parts, and
-Collection. Current part is the default. All parts applies to multipart
-archives; Collection applies on watch routes with collection membership. A
-multi-item scope displays its video count before activation, and a scope that
-adds more than 20 jobs requires confirmation.
+and the unified primary action for Current part.
+Scope choices are Current part, All parts, and Collection. Current part is the default.
+All parts applies to multipart archives; Collection applies on watch routes with collection membership.
+A multi-item scope displays its video count before activation,
+and a scope that adds more than 20 jobs requires confirmation.
 
-When the visible route has a completed entry, the popup shows its actual
-quality and offers Open, Reveal, and Re-cache. Open plays the media file in the
-system default player through the service. Reveal shows the file in the
-platform file manager. Re-cache requires explicit activation and keeps the
-existing entry available until replacement completes.
+While a job for the current part is active, the primary action is disabled and displays its live status.
+When the visible route has a completed entry and no active job, the primary action becomes Re-cache,
+while the cached banner displays the entry's actual quality and offers Open and Reveal.
+Open plays the media file in the system default player through the service.
+Reveal shows the file in the platform file manager.
+Re-cache requires explicit activation and keeps the existing entry available until replacement completes.
 
-Queue rows show the video title, scope, requested quality, state, progress,
-speed, and remaining time when available. Active jobs expose Cancel; failed
-jobs expose Retry; completed rows expose Open and Reveal. Recent completed jobs
-remain visible until newer jobs replace them in the list.
+The queue header exposes Clear finished to dismiss finished records at once.
+Queue rows show the video title as a new-tab Bilibili watch link,
+watch and part identity in queue metadata instead of repeating Current part,
+requested quality, state, progress, speed, and remaining time when available.
+Active jobs expose Cancel; failed jobs expose Retry and Remove, which cleans staged files;
+completed rows expose Open, Reveal, and Remove, which dismisses only the queue record and never deletes cached files.
+Recent completed jobs remain visible until dismissed, cleared, or replaced by newer jobs in the list.
 
-The cache panel is an absolute overlay within the layout root, following the
-browse panel's surface, scroll, and keyboard model. It opens from the cache
-popup. It does not join video-list source kinds or source routing. Entries are
-ordered newest first and show title, archive page when present, actual quality,
-file size, duration, completion time, and available companion markers. Search
-matches titles and watch identities. Row actions are Open, Reveal, Copy path,
-Re-cache, and Delete. Delete requires confirmation. Opening or revealing a file
-never navigates the watch page or changes the selected list source.
+The cache panel is an absolute overlay within the layout root, following the browse panel's surface, scroll,
+and keyboard model. It opens from the cache popup and includes a Cache settings shortcut in its header.
+It does not join video-list source kinds or source routing.
+A live job queue section sits above the entries list so active re-cache progress and failures remain visible in place.
+Entries are ordered newest first and show title, archive page when present, actual quality, file size, duration,
+completion time, and available companion markers. Search matches titles and watch identities.
+Recognized entries expose new-tab Bilibili watch links through both the clickable title and a Watch page row action.
+Other row actions are Open, Reveal, Copy path, Re-cache, and Delete; Delete requires confirmation.
+Opening or revealing a file, or following a watch link,
+never navigates the current watch page or changes the selected list source.
 
-The Cache tab appears between Action bar and Operation history while Local
-Cache is enabled. Disabling Local Cache hides the tab, returns to Features if
-selected, hides the cache row in Action bar, removes the cache watch action,
-closes the cache popup and panel, and stops queue polling. Startup with Local
-Cache enabled and later checks turn Local Cache off cleanly if
-`http://127.0.0.1/*` was revoked externally. The tab contains service connection status, a
-connection test, the service version, and the pairing field. Pairing accepts
-the token displayed by the service during setup and stores it in
-extension-local storage without synchronization. Re-pairing replaces the stored
-token.
+The Cache tab appears between Action bar and Operation history while Local Cache is enabled.
+After enabling Local cache in Settings before pairing, a direct shortcut links to the Cache tab.
+Disabling Local Cache hides the tab, returns to Features if selected, hides the cache row in Action bar,
+removes the cache watch action, closes the cache popup and panel, and stops queue polling.
+Startup with Local Cache enabled and later checks turn Local Cache off cleanly
+if `http://127.0.0.1/*` was revoked externally.
+The tab contains service connection status, a connection test, the service version, and the pairing field.
+Pairing accepts the token displayed by the service during setup
+and stores it in extension-local storage without synchronization. Re-pairing replaces the stored token.
 
-The tab selects the login source used by the service: a browser profile or a
-cookies file. It reports yt-dlp and ffmpeg availability and versions, with
-install instructions when a tool is missing. It controls default quality,
-container, subtitle and cover companions, and concurrency. It displays the
-cache folder path with Reveal and Clear temporary files actions. Cache
-preferences persist with other extension preferences.
+The tab selects the login source used by the service: a browser profile or a cookies file.
+It reports yt-dlp and ffmpeg availability and versions, with install instructions when a tool is missing.
+It controls default quality, container, subtitle and cover companions, and concurrency.
+It displays the cache folder path with Reveal and Clear temporary files actions.
+Service-backed fields show unsaved-change indicators when edited and accept Enter to submit their section.
+Cache preferences persist with other extension preferences.
 
-Readiness has the states Disconnected, Unauthorized, Missing downloader,
-Missing ffmpeg, Cache folder unavailable, and Ready. Readiness is checked when
-the Cache tab or popup opens and on manual retest. Cache controls show one
-message with its remedy in every non-ready state. Caching never blocks the
-transformed layout, playback, or other extension actions.
+Readiness has the states Disconnected, Unauthorized, Missing downloader, Missing ffmpeg,
+Cache folder unavailable, and Ready. Readiness is checked when the Cache tab or popup opens and on manual retest.
+Cache controls show one message with its remedy in every non-ready state,
+and readiness, authorization, and login notices in the popup include an inline Cache settings action.
+Caching never blocks the transformed layout, playback, or other extension actions.
 
 The Cache Service binds only to loopback and accepts authenticated extension
 clients. Cache requests carry watch identities and cache preferences. The
