@@ -75,7 +75,8 @@ from the standard Chrome, Edge, Brave, Vivaldi, or Firefox locations, then choos
 On macOS, the paired service can identify the browser making the request even if
 it reports another brand. You can always select the browser yourself.
 **Automatic** lets yt-dlp pick a profile, which may differ from your current one.
-**Enter manually** accepts other supported browser specifications.
+**Enter manually** accepts other supported sources such as `whale:Default`.
+For Opera, enter `opera` alone because yt-dlp selects the profile automatically.
 
 ## Privacy
 

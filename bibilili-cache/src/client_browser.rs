@@ -1,4 +1,5 @@
 //! Optional browser hint for the authenticated profile picker. Never used for authorization.
+use crate::browsers::chromium_browsers;
 use std::net::{SocketAddr, TcpStream};
 use std::process::Command;
 
@@ -41,14 +42,15 @@ fn identify(listing: &str, peer: SocketAddr, local: SocketAddr) -> Option<&'stat
         } else if let Some(name) = line.strip_prefix('c') {
             command = Some(name);
         } else if line == target {
-            return match command? {
-                "Vivaldi" | "Vivaldi Helper" => Some("vivaldi"),
-                "Google Chrome" | "Google Chrome Helper" => Some("chrome"),
-                "Microsoft Edge" | "Microsoft Edge Helper" => Some("edge"),
-                "Brave Browser" | "Brave Browser Helper" => Some("brave"),
-                "firefox" | "Firefox" => Some("firefox"),
-                _ => None,
-            };
+            let name = command?;
+            if matches!(name, "firefox" | "Firefox") {
+                return Some("firefox");
+            }
+            let executable = name.strip_suffix(" Helper").unwrap_or(name);
+            return chromium_browsers()
+                .iter()
+                .find(|browser| browser.macos.executable == executable)
+                .map(|browser| browser.id.as_str());
         }
     }
     None
@@ -69,10 +71,20 @@ mod tests {
         for (name, expected) in [
             ("Vivaldi Helper", Some("vivaldi")),
             ("Vivaldi", Some("vivaldi")),
+            ("Google Chrome", Some("chrome")),
             ("Google Chrome Helper", Some("chrome")),
+            ("Microsoft Edge", Some("edge")),
             ("Microsoft Edge Helper", Some("edge")),
+            ("Brave Browser", Some("brave")),
             ("Brave Browser Helper", Some("brave")),
             ("firefox", Some("firefox")),
+            ("Firefox", Some("firefox")),
+            ("Firefox Helper", None),
+            ("Google Chrome Beta Helper", None),
+            ("Chromium Helper", None),
+            ("Arc Helper", None),
+            ("Opera Helper", None),
+            ("Vivaldi Helper Helper", None),
             ("Vivaldi Helper Test", None),
             ("proxy", None),
         ] {

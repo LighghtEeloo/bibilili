@@ -365,6 +365,37 @@ fn http_auth_and_no_cors_headers() {
 }
 
 #[test]
+fn browser_capabilities_reject_invalid_changes_without_replacing_saved_login() {
+    let ws = TempWorkspace::new("browser-login");
+    let srv = TestService::start(ws.data_dir.clone(), Arc::new(FakeBackend::ready()));
+    let save = |spec| {
+        srv.authed(
+            "PATCH",
+            "/api/v1/config",
+            Some(&json!({ "login": { "mode": "browser", "browser": spec } })),
+        )
+    };
+    for spec in ["whale:Profile 1", "opera"] {
+        let (status, body) = save(spec);
+        assert_eq!(status, 200);
+        assert_eq!(body["login"]["browser"], spec);
+        assert!(body["login"]["error"].is_null());
+    }
+    for (spec, detail) in [
+        ("opera:Default", "opera does not support named profiles"),
+        ("arc", "unsupported browser: arc"),
+    ] {
+        let (status, body) = save(spec);
+        assert_eq!(status, 400);
+        assert_eq!(body["error"]["code"], "cookie_source_error");
+        assert_eq!(body["error"]["detail"], detail);
+        assert_eq!(srv.state.status().login.browser.as_deref(), Some("opera"));
+        let saved = ServiceConfig::load(&ws.data_dir).unwrap();
+        assert_eq!(saved.login.browser.as_deref(), Some("opera"));
+    }
+}
+
+#[test]
 fn http_config_patch_validation_and_persistence() {
     let ws = TempWorkspace::new("config");
     let cookies_path = ws.root.join("cookies.txt");

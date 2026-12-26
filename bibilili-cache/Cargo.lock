@@ -8,6 +8,7 @@ version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
+ "slicc-browsers",
 ]
 
 [[package]]
@@ -81,6 +82,16 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "slicc-browsers"
+version = "1.85.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d5daa79f88bc72cf5dc9d30c08d4fbec60c3629e1bac0810a2013709931c91c"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

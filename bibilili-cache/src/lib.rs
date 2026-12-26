@@ -1,3 +1,4 @@
+mod browsers;
 mod client_browser;
 pub mod config;
 pub mod downloader;

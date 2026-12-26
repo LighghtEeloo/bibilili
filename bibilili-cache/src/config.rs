@@ -1,3 +1,4 @@
+use crate::browsers::{yt_dlp_source, YtDlpSource};
 use crate::model::{
     generate_hex_token, ApiError, ConfigPatch, ErrorCode, ErrorPayload, LoginConfig, LoginMode,
     LoginStatus, Readiness, ToolsStatus,
@@ -5,10 +6,6 @@ use crate::model::{
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
-
-const ALLOWED_BROWSERS: &[&str] = &[
-    "brave", "chrome", "chromium", "edge", "firefox", "opera", "safari", "vivaldi", "whale",
-];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -300,7 +297,7 @@ pub fn normalize_and_validate_login(login: LoginConfig) -> Result<LoginConfig, A
     })
 }
 
-/// Validates `<browser>` or `<browser>:<profile>` against the supported browser allowlist.
+/// Validate the downloader argument independently of local installations and discovery.
 pub fn validate_browser_spec(spec: &str) -> Result<(), ApiError> {
     if !is_safe_arg_value(spec) || spec.len() > 128 {
         return Err(ApiError::cookie_source_error("invalid browser specification"));
@@ -311,13 +308,16 @@ pub fn validate_browser_spec(spec: &str) -> Result<(), ApiError> {
         None => (spec, None),
     };
 
-    if !ALLOWED_BROWSERS.contains(&browser_name) {
-        return Err(ApiError::cookie_source_error(format!(
-            "unsupported browser: {browser_name}"
-        )));
-    }
+    let source = yt_dlp_source(browser_name).ok_or_else(|| {
+        ApiError::cookie_source_error(format!("unsupported browser: {browser_name}"))
+    })?;
 
     if let Some(p) = profile {
+        if matches!(source, YtDlpSource::AutomaticOnly) {
+            return Err(ApiError::cookie_source_error(format!(
+                "{browser_name} does not support named profiles"
+            )));
+        }
         if p.is_empty()
             || p.starts_with('-')
             || p.contains("..")
@@ -445,11 +445,24 @@ mod tests {
 
     #[test]
     fn browser_validation_accepts_known_and_rejects_flags() {
-        assert!(validate_browser_spec("chrome").is_ok());
+        for id in [
+            "brave", "chrome", "chromium", "edge", "firefox", "vivaldi", "whale",
+        ] {
+            assert!(validate_browser_spec(id).is_ok());
+            assert!(validate_browser_spec(&format!("{id}:Profile 1")).is_ok());
+        }
+        assert!(validate_browser_spec("opera").is_ok());
+        assert!(validate_browser_spec("safari").is_ok());
         assert!(validate_browser_spec("firefox:default-release").is_ok());
-        assert!(validate_browser_spec("chrome:Profile 1").is_ok());
 
         for bad in [
+            "arc",
+            "dia:Default",
+            "zen",
+            "chrome-beta",
+            "opera:Default",
+            "chrome:/tmp/Arc/Default",
+            r"firefox:C:\Profiles\work",
             "",
             "--exec",
             "chrome;rm -rf /",
@@ -464,6 +477,23 @@ mod tests {
                 "bad browser: {bad}"
             );
         }
+    }
+
+    #[test]
+    fn saved_unsupported_profile_is_reported_without_switching_to_automatic() {
+        let login = LoginConfig {
+            mode: LoginMode::Browser,
+            browser: Some("opera:Default".into()),
+            cookies_file: None,
+        };
+        let status = evaluate_login_status(&login);
+        assert_eq!(status.browser, login.browser);
+        let error = status.error.unwrap();
+        assert_eq!(error.code, ErrorCode::CookieSourceError);
+        assert_eq!(
+            error.detail.as_deref(),
+            Some("opera does not support named profiles")
+        );
     }
 
     #[test]

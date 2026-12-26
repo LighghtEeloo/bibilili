@@ -1,6 +1,8 @@
 //! Browser profile discovery uses directory names and browser metadata only.
+use crate::browsers::chromium_browsers;
 use crate::config::{home_dir, validate_browser_spec};
 use serde::Serialize;
+use slicc_browsers::Browser;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -24,63 +26,70 @@ pub(crate) fn discover() -> Vec<BrowserProfile> {
     })
 }
 
+enum ProfileRoots {
+    Windows { local: PathBuf, roaming: PathBuf },
+    MacOS(PathBuf),
+    Linux(PathBuf),
+}
+
+impl ProfileRoots {
+    fn chromium_root(&self, browser: &Browser) -> Option<PathBuf> {
+        let (base, parts) = match self {
+            Self::Windows { local, roaming } => {
+                let windows = browser.windows.as_ref()?;
+                let base = match windows.data_root.as_str() {
+                    "LOCALAPPDATA" => local,
+                    "APPDATA" => roaming,
+                    _ => return None,
+                };
+                (base, &windows.data_dir)
+            }
+            Self::MacOS(support) => (support, &browser.macos.data_dir),
+            Self::Linux(config) => (config, &browser.linux.as_ref()?.config_dir),
+        };
+        // An absent or malformed directory must never turn into a scan of the base itself.
+        if parts.is_empty()
+            || parts.iter().any(|part| {
+                matches!(part.as_str(), "" | "." | "..") || part.contains(['/', '\\', ':'])
+            })
+        {
+            return None;
+        }
+        let mut root = base.clone();
+        root.extend(parts);
+        Some(root)
+    }
+}
+
 fn discover_in(
     os: &str,
     home: &Path,
     env: impl Fn(&str) -> Option<PathBuf>,
 ) -> Vec<BrowserProfile> {
     let mut profiles = Vec::new();
-    let (base, dirs, firefox_roots) = match os {
-        "windows" => (
-            env("LOCALAPPDATA").unwrap_or_else(|| home.join("AppData/Local")),
-            [
-                "Google/Chrome/User Data",
-                "Microsoft/Edge/User Data",
-                "BraveSoftware/Brave-Browser/User Data",
-                "Vivaldi/User Data",
-            ],
-            vec![env("APPDATA")
-                .unwrap_or_else(|| home.join("AppData/Roaming"))
-                .join("Mozilla/Firefox")],
-        ),
-        "macos" => {
-            let support = home.join("Library/Application Support");
-            let firefox = support.join("Firefox");
-            (
-                support,
-                [
-                    "Google/Chrome",
-                    "Microsoft Edge",
-                    "BraveSoftware/Brave-Browser",
-                    "Vivaldi",
-                ],
-                vec![firefox],
-            )
-        }
-        _ => {
-            let config = env("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
-            // Firefox 147+ uses XDG for new installations. Older profiles stay in ~/.mozilla.
-            let firefox = vec![
-                config.join("mozilla/firefox"),
-                home.join(".mozilla/firefox"),
-            ];
-            (
-                config,
-                [
-                    "google-chrome",
-                    "microsoft-edge",
-                    "BraveSoftware/Brave-Browser",
-                    "vivaldi",
-                ],
-                firefox,
-            )
-        }
+    let roots = match os {
+        "windows" => ProfileRoots::Windows {
+            local: env("LOCALAPPDATA").unwrap_or_else(|| home.join("AppData/Local")),
+            roaming: env("APPDATA").unwrap_or_else(|| home.join("AppData/Roaming")),
+        },
+        "macos" => ProfileRoots::MacOS(home.join("Library/Application Support")),
+        _ => ProfileRoots::Linux(env("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"))),
     };
-    for (browser, dir) in ["chrome", "edge", "brave", "vivaldi"].into_iter().zip(dirs) {
-        scan_chromium(browser, &base.join(dir), &mut profiles);
+    for browser in chromium_browsers() {
+        if let Some(root) = roots.chromium_root(browser) {
+            scan_chromium(&browser.id, &root, &mut profiles);
+        }
     }
-    for root in firefox_roots {
-        scan_firefox(root, matches!(os, "windows" | "macos"), &mut profiles);
+    match roots {
+        ProfileRoots::Windows { roaming, .. } => {
+            scan_firefox(roaming.join("Mozilla/Firefox"), true, &mut profiles);
+        }
+        ProfileRoots::MacOS(support) => scan_firefox(support.join("Firefox"), true, &mut profiles),
+        ProfileRoots::Linux(config) => {
+            // Firefox 147+ uses XDG for new installations. Older profiles stay in ~/.mozilla.
+            scan_firefox(config.join("mozilla/firefox"), false, &mut profiles);
+            scan_firefox(home.join(".mozilla/firefox"), false, &mut profiles);
+        }
     }
     profiles.sort_by(|a, b| {
         a.browser
@@ -225,8 +234,43 @@ mod tests {
     }
 
     #[test]
+    fn catalog_paths_require_a_known_base_and_nonempty_relative_components() {
+        let windows = ProfileRoots::Windows {
+            local: "local".into(),
+            roaming: "roaming".into(),
+        };
+        let mut browser = Browser::default();
+        assert_eq!(windows.chromium_root(&browser), None);
+        browser.windows = Some(slicc_browsers::Windows {
+            data_root: "APPDATA".into(),
+            data_dir: vec!["Vendor".into(), "Browser".into()],
+            ..Default::default()
+        });
+        assert_eq!(
+            windows.chromium_root(&browser),
+            Some(PathBuf::from("roaming/Vendor/Browser"))
+        );
+        browser.windows.as_mut().unwrap().data_root = "UNKNOWN".into();
+        assert_eq!(windows.chromium_root(&browser), None);
+
+        let mac = ProfileRoots::MacOS("support".into());
+        assert_eq!(mac.chromium_root(&browser), None);
+        for bad in ["", ".", "..", "/tmp", "a/b", r"a\b", "C:"] {
+            browser.macos.data_dir = vec!["Vendor".into(), bad.into()];
+            assert_eq!(mac.chromium_root(&browser), None, "{bad}");
+        }
+    }
+
+    #[test]
     fn mac_profiles_use_existing_directories_and_only_return_display_fields() {
         let home = fixture(&[
+            "Library/Application Support/BraveSoftware/Brave-Browser/Default",
+            "Library/Application Support/Microsoft Edge/Default",
+            "Library/Application Support/Google/Chrome Beta/Default",
+            "Library/Application Support/Chromium/Default",
+            "Library/Application Support/com.operasoftware.Opera/Default",
+            "Library/Application Support/Arc/User Data/Default",
+            "Library/Application Support/Dia/User Data/Default",
             "Library/Application Support/Google/Chrome/Default",
             "Library/Application Support/Google/Chrome/Profile 1",
             "Library/Application Support/Google/Chrome/Guest Profile",
@@ -254,8 +298,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(profiles).unwrap(),
             json!([
+                {"browser":"brave","profile":"Default","name":"Default"},
                 {"browser":"chrome","profile":"Default","name":"Default"},
                 {"browser":"chrome","profile":"Profile 1","name":"工作"},
+                {"browser":"edge","profile":"Default","name":"Default"},
                 {"browser":"firefox","profile":"ab123456.personal","name":"个人"},
                 {"browser":"vivaldi","profile":"Profile 1","name":"工作"}
             ])
@@ -267,6 +313,8 @@ mod tests {
     fn windows_separates_local_and_roaming_roots_and_handles_missing_metadata() {
         let home = fixture(&[
             "local/BraveSoftware/Brave-Browser/User Data/Default",
+            "local/Google/Chrome/User Data/Default",
+            "roaming/Google/Chrome/User Data/Profile 2",
             "local/Microsoft/Edge/User Data/Profile 3",
             "local/Microsoft/Edge/User Data/Profile x",
             "local/Vivaldi/User Data/Default",
@@ -288,6 +336,7 @@ mod tests {
             serde_json::to_value(profiles).unwrap(),
             json!([
                 {"browser":"brave","profile":"Default","name":"Default"},
+                {"browser":"chrome","profile":"Default","name":"Default"},
                 {"browser":"edge","profile":"Profile 3","name":"Profile 3"},
                 {"browser":"firefox","profile":"12345678.default","name":"12345678.default"},
                 {"browser":"firefox","profile":"release","name":"Work"},
@@ -301,6 +350,9 @@ mod tests {
     fn linux_deduplicates_firefox_ids_and_ignores_nonstandard_ini_paths() {
         let home = fixture(&[
             "xdg/google-chrome/Profile 4",
+            "xdg/BraveSoftware/Brave-Browser/Default",
+            "xdg/microsoft-edge/Default",
+            ".config/microsoft-edge/Profile 2",
             "xdg/vivaldi/Default",
             "xdg/mozilla/firefox/abcd1234.default-release",
             ".mozilla/firefox/abcd1234.default-release",
@@ -332,7 +384,9 @@ mod tests {
         assert_eq!(
             serde_json::to_value(profiles).unwrap(),
             json!([
+                {"browser":"brave","profile":"Default","name":"Default"},
                 {"browser":"chrome","profile":"Profile 4","name":"Profile 4"},
+                {"browser":"edge","profile":"Default","name":"Default"},
                 {"browser":"firefox","profile":"abcd1234.default-release","name":"Current"},
                 {"browser":"firefox","profile":"legacy","name":"Legacy"},
                 {"browser":"vivaldi","profile":"Default","name":"Default"}
