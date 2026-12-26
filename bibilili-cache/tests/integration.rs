@@ -787,13 +787,250 @@ fn queue_restart_recovery_resumes_interrupted_and_keeps_failed() {
     assert!(backend.saw_resumed_part.load(Ordering::SeqCst));
 
     let (_, r) = srv.authed("GET", "/api/v1/jobs", None);
-    let failed = r["jobs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|j| j["id"] == "job-failed")
-        .unwrap();
+    let jobs = r["jobs"].as_array().unwrap();
+    let failed = jobs.iter().find(|j| j["id"] == "job-failed").unwrap();
     assert_eq!(failed["state"], "failed");
+    let recovered = jobs.iter().find(|j| j["id"] == "job-interrupted").unwrap();
+    assert_eq!(recovered["progress"], 100.0);
+}
+
+#[test]
+fn queue_retry_clears_stale_completed_progress() {
+    struct FailOnceAfterMergingBackend {
+        attempts: AtomicUsize,
+        gate: Arc<Gate>,
+    }
+
+    impl DownloaderBackend for FailOnceAfterMergingBackend {
+        fn probe_downloader(&self) -> ToolInfo {
+            ToolInfo {
+                name: "yt-dlp".into(),
+                available: true,
+                version: Some("2026.12.06".into()),
+            }
+        }
+
+        fn probe_ffmpeg(&self) -> ToolInfo {
+            ToolInfo {
+                name: "ffmpeg".into(),
+                available: true,
+                version: Some("9.1".into()),
+            }
+        }
+
+        fn download(
+            &self,
+            req: &DownloadRequest,
+            control: &JobControl,
+            on_progress: &mut dyn FnMut(DownloadProgress),
+        ) -> Result<DownloadArtifact, ApiError> {
+            let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
+            if attempt == 0 {
+                on_progress(DownloadProgress::Merging);
+                return Err(ApiError::new(
+                    500,
+                    ErrorCode::DownloaderFailed,
+                    Some("ERROR: unable to download video data: HTTP Error 403: Forbidden".into()),
+                ));
+            }
+            if !self.gate.wait_or_stop(control) {
+                return Err(ApiError::new(499, ErrorCode::DownloaderFailed, Some("stopped".into())));
+            }
+            let media_path = req.staging_dir.join("media.mp4");
+            fs::write(&media_path, b"ok").unwrap();
+            Ok(DownloadArtifact {
+                staged: StagedFiles {
+                    media_path,
+                    media_ext: "mp4".into(),
+                    subtitles: Vec::new(),
+                    cover_path: None,
+                },
+                title: req.fallback_title.clone(),
+                uploader: req.fallback_uploader.clone(),
+                actual_quality: "1080P".into(),
+                quality_note: None,
+                resolution: Some("1920x1080".into()),
+                codecs: Some("avc1 + mp4a".into()),
+                container: "mp4".into(),
+                duration_seconds: Some(10.0),
+                downloader_version: Some("2026.12.06".into()),
+            })
+        }
+    }
+
+    let ws = TempWorkspace::new("retry-progress");
+    let gate = Arc::new(Gate::default());
+    let backend = Arc::new(FailOnceAfterMergingBackend {
+        attempts: AtomicUsize::new(0),
+        gate: Arc::clone(&gate),
+    });
+    let srv = TestService::start(
+        ws.data_dir.clone(),
+        Arc::clone(&backend) as Arc<dyn DownloaderBackend>,
+    );
+
+    let (_, created) = srv.authed(
+        "POST",
+        "/api/v1/jobs",
+        Some(&json!({ "items": [{ "watchId": "BV1mm1111111", "page": 1 }] })),
+    );
+    let job_id = created["jobs"][0]["id"].as_str().unwrap().to_string();
+
+    wait_until(Duration::from_secs(3), || {
+        let (_, r) = srv.authed("GET", "/api/v1/jobs", None);
+        r["jobs"][0]["state"] == "failed"
+    });
+    let (_, failed_list) = srv.authed("GET", "/api/v1/jobs", None);
+    assert_eq!(failed_list["jobs"][0]["progress"], 100.0);
+
+    let (status, retried) = srv.authed("POST", &format!("/api/v1/jobs/{job_id}/retry"), None);
+    assert_eq!(status, 200);
+    assert!(
+        retried["job"]["progress"].is_null(),
+        "retry should clear stale 100% progress, got: {}",
+        retried["job"]["progress"]
+    );
+
+    gate.open();
+    wait_until(Duration::from_secs(3), || {
+        let (_, r) = srv.authed("GET", "/api/v1/jobs", None);
+        r["jobs"][0]["state"] == "completed"
+    });
+}
+
+#[test]
+fn queue_restart_recovery_preserves_partial_and_clears_completed_progress() {
+    let ws = TempWorkspace::new("recover-progress");
+    let jobs_json = json!([
+        {
+            "record": {
+                "id": "job-partial",
+                "watchId": "BV1nn2222222",
+                "page": 1,
+                "title": "Partial",
+                "uploader": null,
+                "scope": "current_part",
+                "requestedQuality": "best",
+                "container": "auto",
+                "subtitles": false,
+                "cover": false,
+                "state": "downloading",
+                "progress": 42.0,
+                "speed": "2MiB/s",
+                "eta": 10,
+                "entryId": null,
+                "actualQuality": null,
+                "qualityNote": null,
+                "error": null,
+                "createdAt": "2026-12-19T00:00:01Z",
+                "updatedAt": "2026-12-19T00:00:02Z"
+            },
+            "recache": false
+        },
+        {
+            "record": {
+                "id": "job-stale-100",
+                "watchId": "BV1pp3333333",
+                "page": 1,
+                "title": "Stale 100",
+                "uploader": null,
+                "scope": "current_part",
+                "requestedQuality": "best",
+                "container": "auto",
+                "subtitles": false,
+                "cover": false,
+                "state": "merging",
+                "progress": 100.0,
+                "speed": null,
+                "eta": 0,
+                "entryId": null,
+                "actualQuality": null,
+                "qualityNote": null,
+                "error": null,
+                "createdAt": "2026-12-19T00:00:03Z",
+                "updatedAt": "2026-12-19T00:00:04Z"
+            },
+            "recache": false
+        }
+    ]);
+    fs::write(
+        ws.data_dir.join("jobs.json"),
+        serde_json::to_vec_pretty(&jobs_json).unwrap(),
+    )
+    .unwrap();
+
+    struct WaitBeforeProgressBackend {
+        gate: Arc<Gate>,
+    }
+
+    impl DownloaderBackend for WaitBeforeProgressBackend {
+        fn probe_downloader(&self) -> ToolInfo {
+            ToolInfo {
+                name: "yt-dlp".into(),
+                available: true,
+                version: Some("2026.12.06".into()),
+            }
+        }
+
+        fn probe_ffmpeg(&self) -> ToolInfo {
+            ToolInfo {
+                name: "ffmpeg".into(),
+                available: true,
+                version: Some("9.1".into()),
+            }
+        }
+
+        fn download(
+            &self,
+            req: &DownloadRequest,
+            control: &JobControl,
+            _on_progress: &mut dyn FnMut(DownloadProgress),
+        ) -> Result<DownloadArtifact, ApiError> {
+            if !self.gate.wait_or_stop(control) {
+                return Err(ApiError::new(
+                    499,
+                    ErrorCode::DownloaderFailed,
+                    Some("stopped".into()),
+                ));
+            }
+            let media_path = req.staging_dir.join("media.mp4");
+            fs::write(&media_path, b"ok").unwrap();
+            Ok(DownloadArtifact {
+                staged: StagedFiles {
+                    media_path,
+                    media_ext: "mp4".into(),
+                    subtitles: Vec::new(),
+                    cover_path: None,
+                },
+                title: req.fallback_title.clone(),
+                uploader: req.fallback_uploader.clone(),
+                actual_quality: "1080P".into(),
+                quality_note: None,
+                resolution: Some("1920x1080".into()),
+                codecs: Some("avc1 + mp4a".into()),
+                container: "mp4".into(),
+                duration_seconds: Some(10.0),
+                downloader_version: Some("2026.12.06".into()),
+            })
+        }
+    }
+
+    let gate = Arc::new(Gate::default());
+    let srv = TestService::start(
+        ws.data_dir.clone(),
+        Arc::new(WaitBeforeProgressBackend {
+            gate: Arc::clone(&gate),
+        }),
+    );
+
+    let (_, list) = srv.authed("GET", "/api/v1/jobs", None);
+    let jobs = list["jobs"].as_array().unwrap();
+    let partial = jobs.iter().find(|j| j["id"] == "job-partial").unwrap();
+    let stale = jobs.iter().find(|j| j["id"] == "job-stale-100").unwrap();
+    assert_eq!(partial["progress"], 42.0);
+    assert!(stale["progress"].is_null());
+
+    gate.open();
 }
 
 #[test]

@@ -361,7 +361,7 @@ impl DownloaderBackend for YtDlpBackend {
         }
 
         if !status.success() {
-            return Err(classify_ytdlp_error(&stderr_text, in_merging));
+            return Err(classify_ytdlp_error(&stderr_text, in_merging, req.login.mode));
         }
 
         let info = read_info_json(&req.staging_dir);
@@ -491,39 +491,108 @@ fn is_merge_postprocessor(name: &str) -> bool {
     ) || name.starts_with("Fixup")
 }
 
-/// Classifies `yt-dlp` / `ffmpeg` stderr text into a typed `ErrorCode`.
-pub fn classify_ytdlp_error(stderr: &str, in_merging: bool) -> ApiError {
-    let effective = non_warning_stderr(stderr);
-    let text = if effective.is_empty() {
-        stderr
-    } else {
-        effective.as_str()
-    };
-    let lower = text.to_ascii_lowercase();
-    let detail = sanitize_error_detail(stderr);
+/// Splits `yt-dlp` stderr on newlines and carriage returns, joining bare
+/// `ERROR:` / `WARNING:` prefixes onto the following segment.
+fn split_stderr_lines(stderr: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut pending_prefix: Option<String> = None;
 
-    if lower.contains("cookie")
-        || lower.contains("keyring")
-        || lower.contains("failed to decrypt")
-        || lower.contains("could not find chrome")
-        || lower.contains("could not find firefox")
-        || lower.contains("could not copy chrome cookie")
-    {
-        return ApiError::new(422, ErrorCode::CookieSourceError, detail);
+    for raw_line in stderr.lines() {
+        for segment in raw_line.split('\r') {
+            let trimmed = segment.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some(prefix) = pending_prefix.take() {
+                lines.push(format!("{prefix} {trimmed}"));
+            } else if trimmed.eq_ignore_ascii_case("error:")
+                || trimmed.eq_ignore_ascii_case("warning:")
+            {
+                pending_prefix = Some(trimmed.to_string());
+            } else {
+                lines.push(trimmed.to_string());
+            }
+        }
     }
 
-    if lower.contains("login")
-        || lower.contains("log in")
-        || lower.contains("sign in")
-        || lower.contains("401")
-        || lower.contains("vip")
-        || text.contains("大会员")
-        || text.contains("登录")
-    {
+    if let Some(prefix) = pending_prefix {
+        lines.push(prefix);
+    }
+
+    lines
+}
+
+/// Classifies `yt-dlp` / `ffmpeg` stderr text into a typed `ErrorCode`.
+pub fn classify_ytdlp_error(stderr: &str, in_merging: bool, login_mode: LoginMode) -> ApiError {
+    let effective = non_warning_stderr(stderr);
+    let lower = effective.to_ascii_lowercase();
+    let detail = sanitize_error_detail(stderr);
+
+    if login_mode != LoginMode::None {
+        let cookie_check_text = lower
+            .lines()
+            .map(|l| l.split("use --cookies").next().unwrap_or(l))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let raw_lower = stderr.to_ascii_lowercase();
+
+        let has_cookie_warning = [
+            "cannot decrypt v10 cookies",
+            "cannot decrypt v11 cookies",
+            "failed to decrypt cookie",
+            "find-generic-password failed",
+            "exception running find-generic-password",
+            "cannot extract cookies from",
+            "exception running kwallet-query",
+        ]
+        .iter()
+        .any(|needle| raw_lower.contains(needle));
+
+        let has_cookie_error = [
+            "cookie",
+            "keyring",
+            "kwallet",
+            "secretstorage",
+            "dpapi",
+            "failed to decrypt",
+            "could not find chrome",
+            "could not find firefox",
+            "could not find safari",
+            "could not copy chrome cookie",
+            "could not find local state",
+            "no encrypted key in local state",
+        ]
+        .iter()
+        .any(|needle| cookie_check_text.contains(needle));
+
+        if has_cookie_warning || has_cookie_error {
+            return ApiError::new(422, ErrorCode::CookieSourceError, detail);
+        }
+    }
+
+    let needs_login = [
+        "use --cookies",
+        "registered users",
+        "premium member",
+        "supporter-only",
+        "login",
+        "log in",
+        "sign in",
+        "401",
+        "vip",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+        || ["大会员", "登录", "充电"]
+            .iter()
+            .any(|needle| effective.contains(needle));
+
+    if needs_login {
         return ApiError::new(422, ErrorCode::LoginRequired, detail);
     }
 
-    let has_download_error = lower.contains("[download]");
+    let has_download_error =
+        lower.contains("[download]") || lower.contains("unable to download");
     let has_merge_error = lower.contains("ffmpeg")
         || lower.contains("ffprobe")
         || lower.contains("postprocessing")
@@ -538,10 +607,9 @@ pub fn classify_ytdlp_error(stderr: &str, in_merging: bool) -> ApiError {
 }
 
 fn non_warning_stderr(stderr: &str) -> String {
-    stderr
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.to_ascii_lowercase().starts_with("warning:"))
+    split_stderr_lines(stderr)
+        .into_iter()
+        .filter(|line| !line.to_ascii_lowercase().starts_with("warning:"))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -602,10 +670,8 @@ pub fn determine_actual_quality_and_note(
 }
 
 fn sanitize_error_detail(stderr: &str) -> Option<String> {
-    let lines: Vec<&str> = stderr
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
+    let lines: Vec<String> = split_stderr_lines(stderr)
+        .into_iter()
         .filter(|l| {
             let lower = l.to_ascii_lowercase();
             !lower.contains("authorization:")
@@ -914,34 +980,113 @@ mod tests {
 
     #[test]
     fn classifies_errors_into_typed_codes() {
-        assert_eq!(
-            classify_ytdlp_error("ERROR: Failed to decrypt cookie from Chrome keyring", false)
-                .payload
-                .code,
-            ErrorCode::CookieSourceError
+        // Exact BV1WjUszEEsU reproducer: subtitle login WARNING + CR-delimited download ERROR.
+        let repro = concat!(
+            "WARNING: [BiliBili] Subtitles are only available when logged in. ",
+            "Use --cookies-from-browser or --cookies for the authentication. ",
+            "See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  ",
+            "for how to manually pass cookies\n",
+            "ERROR: \r[download] Got error: HTTP Error 567: Unknown Status. Giving up after 10 retries\n",
+            "ERROR: unable to download video data: HTTP Error 403: Forbidden",
         );
+        for mode in [LoginMode::None, LoginMode::Browser] {
+            let err = classify_ytdlp_error(repro, false, mode);
+            assert_eq!(err.payload.code, ErrorCode::DownloaderFailed, "mode={mode:?}");
+            let detail = err.payload.detail.unwrap();
+            assert!(!detail.contains('\r'), "detail should not contain CR: {detail:?}");
+            assert!(
+                detail.contains("ERROR: [download] Got error: HTTP Error 567"),
+                "unexpected detail: {detail}"
+            );
+        }
+
+        // Real yt-dlp login/VIP/supporter errors include `_login_hint()` referencing cookies.
+        for login_err in [
+            "ERROR: [BiliBili] This video is only available for registered users. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually pass cookies",
+            "ERROR: [BiliBili] This video is for premium members only. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually pass cookies",
+            "ERROR: [BiliBili] This is a supporter-only video: 充电专属. Use --cookies-from-browser or --cookies for the authentication.",
+            "ERROR: This video requires login (大会员)",
+        ] {
+            for mode in [LoginMode::None, LoginMode::Browser] {
+                assert_eq!(
+                    classify_ytdlp_error(login_err, false, mode).payload.code,
+                    ErrorCode::LoginRequired,
+                    "err={login_err}, mode={mode:?}"
+                );
+            }
+        }
+
+        // Cookie source failures apply only when a login source is configured.
+        for cookie_err in [
+            "ERROR: Failed to decrypt cookie from Chrome keyring",
+            concat!(
+                "WARNING: find-generic-password failed\n",
+                "WARNING: cannot decrypt v10 cookies: no key found\n",
+                "ERROR: [BiliBili] This video is only available for registered users. Use --cookies-from-browser or --cookies for the authentication.",
+            ),
+            "ERROR: [Errno 1] Operation not permitted: '/Users/demo/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies'",
+            "ERROR: Cookies file must be Netscape formatted, not JSON. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp",
+        ] {
+            assert_eq!(
+                classify_ytdlp_error(cookie_err, false, LoginMode::Browser)
+                    .payload
+                    .code,
+                ErrorCode::CookieSourceError,
+                "browser err={cookie_err}"
+            );
+            assert_eq!(
+                classify_ytdlp_error(cookie_err, false, LoginMode::CookiesFile)
+                    .payload
+                    .code,
+                ErrorCode::CookieSourceError,
+                "file err={cookie_err}"
+            );
+            assert_ne!(
+                classify_ytdlp_error(cookie_err, false, LoginMode::None)
+                    .payload
+                    .code,
+                ErrorCode::CookieSourceError,
+                "none mode must never report cookie_source_error: {cookie_err}"
+            );
+        }
+
+        // Warning-only stderr on non-zero exit does not misclassify as login or cookie failure.
         assert_eq!(
-            classify_ytdlp_error("ERROR: This video requires login (大会员)", false)
-                .payload
-                .code,
-            ErrorCode::LoginRequired
+            classify_ytdlp_error(
+                "WARNING: [BiliBili] Subtitles are only available when logged in. Use --cookies-from-browser or --cookies for the authentication.",
+                false,
+                LoginMode::None
+            )
+            .payload
+            .code,
+            ErrorCode::DownloaderFailed
         );
+
         assert_eq!(
-            classify_ytdlp_error("ERROR: Postprocessing: ffmpeg exited with code 1", true)
-                .payload
-                .code,
+            classify_ytdlp_error(
+                "ERROR: Postprocessing: ffmpeg exited with code 1",
+                true,
+                LoginMode::None
+            )
+            .payload
+            .code,
             ErrorCode::MergeFailed
         );
         assert_eq!(
-            classify_ytdlp_error("ERROR: Invalid data found when processing input", true)
-                .payload
-                .code,
+            classify_ytdlp_error(
+                "ERROR: Invalid data found when processing input",
+                true,
+                LoginMode::None
+            )
+            .payload
+            .code,
             ErrorCode::MergeFailed
         );
         assert_eq!(
             classify_ytdlp_error(
                 "ERROR: [download] Got error: HTTP Error 567: Unknown Status. Giving up after 10 retries",
-                false
+                false,
+                LoginMode::None
             )
             .payload
             .code,
@@ -950,16 +1095,31 @@ mod tests {
         assert_eq!(
             classify_ytdlp_error(
                 "WARNING: ffmpeg check\nERROR: [download] Got error: HTTP Error 567: Unknown Status. Giving up after 10 retries",
-                true
+                true,
+                LoginMode::None
             )
             .payload
             .code,
             ErrorCode::DownloaderFailed
         );
         assert_eq!(
-            classify_ytdlp_error("ERROR: Unable to download webpage: HTTP Error 502", false)
-                .payload
-                .code,
+            classify_ytdlp_error(
+                "ERROR: Unable to download webpage: HTTP Error 502",
+                false,
+                LoginMode::None
+            )
+            .payload
+            .code,
+            ErrorCode::DownloaderFailed
+        );
+        assert_eq!(
+            classify_ytdlp_error(
+                "ERROR: unable to download video data: HTTP Error 403: Forbidden",
+                true,
+                LoginMode::None
+            )
+            .payload
+            .code,
             ErrorCode::DownloaderFailed
         );
     }

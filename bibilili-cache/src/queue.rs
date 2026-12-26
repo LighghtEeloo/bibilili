@@ -289,6 +289,7 @@ impl JobQueue {
 
         let job = &mut guard.jobs[pos];
         job.record.state = JobState::Queued;
+        clear_completed_progress(&mut job.record.progress);
         job.record.error = None;
         job.record.speed = None;
         job.record.eta = None;
@@ -317,6 +318,12 @@ impl JobQueue {
                 let _ = handle.join();
             }
         }
+    }
+}
+
+fn clear_completed_progress(progress: &mut Option<f64>) {
+    if matches!(*progress, Some(p) if p >= 100.0) {
+        *progress = None;
     }
 }
 
@@ -583,6 +590,7 @@ fn load_and_recover_jobs(data_dir: &Path) -> Result<Vec<StoredJob>, ApiError> {
     for job in &mut jobs {
         if matches!(job.record.state, JobState::Downloading | JobState::Merging) {
             job.record.state = JobState::Queued;
+            clear_completed_progress(&mut job.record.progress);
             job.record.speed = None;
             job.record.eta = None;
             job.record.updated_at = now.clone();
